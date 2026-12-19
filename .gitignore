@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+dist/
+.env
+.DS_Store
+
+# the store database: rebuild it with `policybound seed`
+data/
+*.db
