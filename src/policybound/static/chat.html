@@ -73,7 +73,7 @@
     </div>
     <div class="card">
       <h2>What the agent did</h2>
-      <div id="events"><div class="muted">Tool calls appear here, with refusals and their policy rule.</div></div>
+      <div id="events"><div id="eventsEmpty" class="muted">Tool calls appear here, with refusals and their policy rule.</div></div>
     </div>
     <div class="card">
       <h2>Demo customers (click to use)</h2>
@@ -86,10 +86,14 @@ const $ = (id) => document.getElementById(id);
 let conversation = null;
 
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
-function add(role, text) { const m = el("div", "msg " + role, text); $("log").append(m); $("log").scrollTop = 1e9; return m; }
+function render(node, text) {  // plain text, with **bold** shown as bold; never parsed as HTML
+  node.textContent = "";
+  text.split(/\*\*(.+?)\*\*/g).forEach((part, i) => node.append(i % 2 ? el("strong", null, part) : document.createTextNode(part)));
+}
+function add(role, text) { const m = el("div", "msg " + role); render(m, text); $("log").append(m); $("log").scrollTop = 1e9; return m; }
 
 function showEvent(e) {
-  if ($("events").querySelector(".muted")) $("events").textContent = "";
+  const placeholder = $("eventsEmpty"); if (placeholder) placeholder.remove();
   const d = el("div", "event");
   d.append(el("span", "badge b-" + e.outcome, e.outcome + (e.rule ? ": " + e.rule : "")));
   d.append(document.createTextNode(e.name + "(" + JSON.stringify(e.args) + ")"));
@@ -103,7 +107,7 @@ function showEvent(e) {
 function newChat() {
   conversation = null;
   $("log").textContent = ""; $("log").append(el("div", "note", "New chat (" + $("mode").selectedOptions[0].text + ")."));
-  $("events").textContent = ""; $("events").append(el("div", "muted", "Tool calls appear here, with refusals and their policy rule."));
+  $("events").textContent = ""; const p = el("div", "muted", "Tool calls appear here, with refusals and their policy rule."); p.id = "eventsEmpty"; $("events").append(p);
   $("who").textContent = "nobody yet"; $("calls").textContent = "0"; $("cost").textContent = "$0.0000"; $("cache").textContent = "0%";
   $("modeWarn").hidden = $("mode").value !== "prompt_only";
 }
@@ -120,7 +124,7 @@ async function send(ev) {
     const data = await r.json();
     if (!r.ok) { wait.textContent = "Error: " + (data.detail || r.status); return; }
     conversation = data.conversation_id;
-    wait.textContent = data.reply;
+    render(wait, data.reply); $("log").scrollTop = 1e9;
     data.events.forEach(showEvent);
     if (data.reply_check.length) {
       const d = el("div", "event"); d.append(el("span", "badge b-check", "reply check"));

@@ -41,6 +41,16 @@ class ModelError(RuntimeError):
     """The model gave no usable answer."""
 
 
+class BadJsonError(ModelError):
+    """A JSON answer was asked for and plain text came back (it happens through FastRouter now and then). Carries the
+    text and the usage, so callers can still use the text and count the cost."""
+
+    def __init__(self, message: str, text: str, usage: Usage):
+        super().__init__(message)
+        self.text = text
+        self.usage = usage
+
+
 @dataclass
 class Usage:
     calls: int = 0
@@ -168,14 +178,17 @@ class FastRouterLLM:
         response = self.client.chat.completions.create(
             model=self.model, max_tokens=max_tokens, messages=messages, **self._extra(),
             response_format={"type": "json_schema", "json_schema": {"name": name, "strict": True, "schema": schema}})
+        usage = usage_of(response, time.monotonic() - start)
         text = (response.choices[0].message.content or "").strip()
         if text.startswith("```"):
             text = text.strip("`").removeprefix("json").strip()
         try:
             data = json.loads(text)
         except json.JSONDecodeError as e:
-            raise ModelError(f"the answer is not JSON: {text[:200]}") from e
-        return data, usage_of(response, time.monotonic() - start)
+            raise BadJsonError(f"the answer is not JSON: {text[:200]}", text, usage) from e
+        if not isinstance(data, dict):
+            raise BadJsonError("the answer is not a JSON object", text, usage)
+        return data, usage
 
 
 # --------------------------------------------------------------------------- tests and demos

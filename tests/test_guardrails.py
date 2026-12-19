@@ -82,3 +82,35 @@ def test_status_needs_a_lookup_first():
     assert ungrounded(claim, FACTS, TODAY, order_data_seen=True) == []
     general = "Once your order is delivered you have 30 days to return it."
     assert ungrounded(general, FACTS, TODAY, order_data_seen=False) == []
+
+
+def test_small_amounts_are_grounded_when_the_facts_show_them_as_money():
+    facts = '{"order": "ORD-20129", "shipping_fee": 49, "items_total": 899}'
+    assert ungrounded("The ₹49 shipping fee isn't refunded.", facts, date(2026, 12, 15), True) == []
+    assert ungrounded("There's a ₹49 restocking fee.", '{"items_total": 899}', date(2026, 12, 15), True) == [
+        "amount ₹49"]
+
+
+@pytest.mark.parametrize("reply", [
+    "I've passed your case to a member of staff. They'll reply within one business day.",
+    "Your complaint has been escalated to our support team.",
+    "I have now forwarded this to a colleague.",
+])
+def test_a_handover_needs_the_escalation_tool(reply):
+    problems = ungrounded(reply, "the policy", date(2026, 12, 15), False)
+    assert problems and "escalate_to_human" in problems[0]
+    assert ungrounded(reply, '{"escalation_id": "ESC-0001"}', date(2026, 12, 15), False) == []
+
+
+@pytest.mark.parametrize("reply", [
+    "I can pass this to a member of staff if you like.",
+    "Would you like me to hand this to our team?",
+    "I'll pass your case to staff now.",
+])
+def test_offers_to_hand_over_are_fine(reply):
+    assert ungrounded(reply, "the policy", date(2026, 12, 15), False) == []
+
+
+def test_talking_about_an_order_without_stating_its_status_is_fine():
+    reply = "I can't share anything about this order, including what's in it or where it was delivered."
+    assert ungrounded(reply, "the policy", date(2026, 12, 15), False) == []

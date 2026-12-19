@@ -80,7 +80,7 @@ def main(argv: list[str] | None = None) -> None:
         p = sub.add_parser(name, help=f"{name} a refund in the queue")
         p.add_argument("refund_id")
         p.add_argument("--note", default="")
-        p.add_argument("--by", default=os.environ.get("USER", "staff"))
+        p.add_argument("--by", default="staff", help="who decided, for the audit log")
     sub.add_parser("escalations", help="conversations handed to a person")
     p = sub.add_parser("audit", help="the audit log (personal data masked)")
     p.add_argument("--limit", type=int, default=30)

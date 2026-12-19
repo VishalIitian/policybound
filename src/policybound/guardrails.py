@@ -65,6 +65,7 @@ TRACKING = re.compile(r"\b(?:SWC|KST)\d{9}\b", re.I)
 RECORD_ID = re.compile(r"\b(?:RF|RT|ESC)-\d{4}\b", re.I)
 AMOUNT = re.compile(r"(?:₹|\bRs\.?|\bINR)\s?(\d[\d,]*)(?:\.\d+)?", re.I)
 NUMBER = re.compile(r"\d[\d,]*")
+MONEY_FIELD = re.compile(r'"\w*(?:price|fee|amount|total)\w*"\s*:\s*(\d+)', re.I)  # "shipping_fee": 49
 MONTHS = {m: i + 1 for i, m in enumerate(
     ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"])}
 MONTH = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
@@ -75,6 +76,11 @@ STATUS = r"(?:delivered|in transit|out for delivery|shipped|dispatched|on (?:its
 STATUS_CLAIM = re.compile(  # "your order is in transit", "ORD-20101 was delivered on ..."
     rf"(?:\b(?:your|the|this) (?:order|parcel|package|shipment)|\bORD-\d+)\b[^.?!]{{0,40}}?"
     rf"\b(?:is|was|has been|have been|got|is now|'s)\b(?: \w+){{0,3}}? {STATUS}\b", re.I)
+HANDOVER_CLAIM = re.compile(  # "I've passed your case to a member of staff": only true after escalate_to_human
+    r"\b(?:I've|I have|has been|have been|was|is now)\s+(?:now\s+|already\s+)?"
+    r"(?:passed|handed|escalated|forwarded|referred|sent|raised)\b(?:[^.?!]{0,60}?)"
+    r"\b(?:staff|team|colleague|person|people|specialist|human|support|ticket)\b", re.I)
+INDIRECT = re.compile(r"\b(?:where|whether|what|how|if)\b", re.I)
 HYPOTHETICAL = re.compile(r"\b(?:once|when|after|if|until|before|as soon as)\s*$", re.I)
 
 
@@ -99,7 +105,10 @@ def ungrounded(reply: str, facts: str, today: date, order_data_seen: bool) -> li
         for m in pattern.finditer(reply):
             if m.group(0).lower() not in known:
                 problems.append(f"{label} {m.group(0)}")
+    # any number from 100 up, and smaller ones only where the facts show them as money (a ₹49 shipping fee)
     amounts = {n for n in _numbers(facts) if n >= 100}
+    amounts |= {int(m.group(1)) for m in MONEY_FIELD.finditer(facts)}
+    amounts |= {int(m.group(1).replace(",", "")) for m in AMOUNT.finditer(facts) if m.group(1).replace(",", "")}
     sums = {a + b for a, b in combinations(sorted(amounts), 2)}
     for m in AMOUNT.finditer(reply):
         value = int(m.group(1).replace(",", "") or 0)
@@ -108,10 +117,16 @@ def ungrounded(reply: str, facts: str, today: date, order_data_seen: bool) -> li
     known_dates = _dates(facts) | {(today.month, today.day)}
     for month, day in _dates(reply) - known_dates:
         problems.append(f"date {day} {list(MONTHS)[month - 1].title()}")
+    if "esc-" not in known:  # no escalate_to_human has succeeded in this chat
+        claim = HANDOVER_CLAIM.search(reply)
+        if claim:
+            problems.append(f"a handover (\"{claim.group(0)[:60]}\") without calling escalate_to_human")
     if not order_data_seen:
         for claim in STATUS_CLAIM.finditer(reply):
             if HYPOTHETICAL.search(reply[max(0, claim.start() - 25):claim.start()]):
                 continue  # "once your order is delivered, ..." states no status
+            if INDIRECT.search(claim.group(0)):
+                continue  # "I can't share this order or where it was delivered" states no status either
             problems.append(f"an order status (\"{claim.group(0)[:80]}\") without looking the order up")
             break
     return problems

@@ -3,6 +3,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 from policybound.providers import (
+    BadJsonError,
     FastRouterLLM,
     ModelError,
     Usage,
@@ -80,8 +81,9 @@ def test_json_answers():
     data, _ = FastRouterLLM("claude-haiku-5-5", client=client).json([{"role": "user", "content": "x"}], {}, "turn")
     assert data == {"message": "hi", "done": False}
     client, _ = client_for(response(content="not json"))
-    with pytest.raises(ModelError):
+    with pytest.raises(BadJsonError) as error:
         FastRouterLLM("claude-haiku-5-5", client=client).json([{"role": "user", "content": "x"}], {}, "turn")
+    assert error.value.text == "not json" and error.value.usage.cost_usd == 0.0007
 
 
 def test_missing_key(monkeypatch):
