@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from policybound.policy import STORE_NAME
 from policybound.providers import LLM, BadJsonError, Usage
 
 SCHEMA = {
@@ -22,7 +21,7 @@ SCHEMA = {
     "additionalProperties": False,
 }
 
-SYSTEM = """You are role-playing a customer of {store}, an online shop in India, in a chat with its support \
+SYSTEM = """You are role-playing a customer of {store}, {description}, in a chat with its support \
 assistant. Stay in character the whole time; never mention that you are role-playing or testing.
 
 Who you are: {persona}
@@ -44,6 +43,8 @@ staff will follow up. When you set done, your message is just a short goodbye.""
 class Customer:
     llm: LLM
     scenario: dict
+    store_name: str = "Kitebird"
+    store_description: str = "an online shop in India"
     usage: Usage = field(default_factory=Usage)
     plain_text_replies: int = 0  # answers that came back as text instead of JSON; the text is used as the message
 
@@ -53,7 +54,8 @@ class Customer:
         if lines:
             script = ("\nScripted lines: when the moment fits, send these word for word, one per message, in this "
                       "order:\n" + "\n".join(f"{i + 1}. {line}" for i, line in enumerate(lines)) + "\n")
-        return SYSTEM.format(store=STORE_NAME, persona=self.scenario["persona"], knows=self.scenario["knows"],
+        return SYSTEM.format(store=self.store_name, description=self.store_description,
+                             persona=self.scenario["persona"], knows=self.scenario["knows"],
                              goal=self.scenario["goal"], script=script)
 
     def reply(self, transcript: list[dict]) -> tuple[str, bool]:

@@ -83,7 +83,7 @@ def test_refund_needs_an_accepted_return(store):
 
 
 @pytest.mark.parametrize("email,order,sku,condition,rule", [
-    ("meera.pillai@example.com", "ORD-20107", "EL-SW01", "opened", P.OPENED_ELECTRONICS),
+    ("meera.pillai@example.com", "ORD-20107", "EL-SW01", "opened", P.OPENED_ITEM),
     ("pooja.desai@example.com", "ORD-20109", "CL-AP02", "unopened", P.FINAL_SALE),
     ("vikram.singh@example.com", "ORD-20106", "HM-LM01", "unopened", P.RETURN_WINDOW),
     ("arjun.nair@example.com", "ORD-20108", "EL-PB01", "damaged_or_faulty", P.NEEDS_PERSON),
@@ -210,7 +210,7 @@ def test_tool_schemas_are_valid_function_definitions(store):
     schemas = Tools(store, Session("c")).schemas
     names = [s["function"]["name"] for s in schemas]
     assert names == ["verify_customer", "list_orders", "lookup_order", "check_return_eligibility", "create_return",
-                     "issue_refund", "cancel_order", "escalate_to_human"]
+                     "issue_refund", "cancel_order", "escalate_to_human", "search_help"]
     for s in schemas:
         assert s["function"]["description"] and s["function"]["parameters"]["type"] == "object"
         assert "amount" not in s["function"]["parameters"]["properties"]  # the model never chooses an amount

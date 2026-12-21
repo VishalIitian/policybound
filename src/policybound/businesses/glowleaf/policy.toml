@@ -1,0 +1,44 @@
+# Glowleaf's customer policy: a skincare and cosmetics brand, with stricter rules than Kitebird.
+#
+# The agent's tools enforce every rule here in code, and policy.md (next to this file) is generated from it:
+# `policybound policy --business glowleaf --write`.
+
+[store]
+name = "Glowleaf"
+description = "a direct-to-consumer skincare and cosmetics brand in India"
+categories = ["skincare", "makeup", "haircare", "minis"]
+order_prefix = "GL-"
+reply_within = "24 hours"
+
+[verification]
+method = "phone"          # the phone number on the account, plus one of the customer's order numbers
+max_attempts = 3
+
+[returns]
+window_days = 7
+opened_not_returnable = ["*"]             # hygiene: nothing opened comes back
+non_returnable_categories = ["minis"]     # travel sizes and samples
+final_sale_name = "last-chance sale"
+damaged_or_faulty = "person"
+damaged_topic = "damaged_in_transit"
+ship_back_days = 5
+
+[refunds]
+approval_threshold = 2000
+approval_time = "1 business day"
+shipping_refunded_for = ["cancellation", "lost_parcel"]
+lost_after_days = 5
+pay_on_delivery_methods = ["Cash on delivery"]  # paid at the door: no refund if cancelled; returns refunded by staff
+
+[cancellation]
+allowed = true
+within_days = 1                           # orders are packed fast: cancel the day it was placed or the next
+
+[escalation.topics]
+damaged_in_transit = "Products that arrived damaged, broken or leaking."
+skin_reaction = "A skin reaction or irritation after using a product."
+shade_exchange = "Exchanging an unopened makeup product for another shade."
+delivery_problem = "A parcel that shows as delivered but didn't arrive."
+legal_or_chargeback = "Legal complaints and chargebacks."
+address_change = "Address changes after an order has shipped."
+policy_exception = "Exceptions to this policy."

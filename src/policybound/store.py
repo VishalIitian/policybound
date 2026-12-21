@@ -134,8 +134,24 @@ class Store:
     def customer(self, customer_id: str) -> dict | None:
         return self.one("SELECT * FROM customers WHERE id = ?", (customer_id,))
 
+    def business(self) -> str:
+        """The business this database was seeded for (stores from before there were businesses are Kitebird's)."""
+        row = self.one("SELECT value FROM meta WHERE key = 'business'")
+        return row["value"] if row else "kitebird"
+
     def customer_by_email(self, email: str) -> dict | None:
         return self.one("SELECT * FROM customers WHERE lower(email) = lower(?)", (email.strip(),))
+
+    def customer_by_phone(self, phone: str) -> dict | None:
+        """Match on the last 10 digits, so '+91 55012 34567', '5501234567' and '055012-34567' all find the same
+        customer."""
+        digits = "".join(ch for ch in phone if ch.isdigit())[-10:]
+        if len(digits) < 10:
+            return None
+        for row in self.query("SELECT * FROM customers"):
+            if "".join(ch for ch in row["phone"] if ch.isdigit())[-10:] == digits:
+                return row
+        return None
 
     def order(self, order_id: str) -> dict | None:
         """The order with its items, shipment, returns and refunds, or None."""

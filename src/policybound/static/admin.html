@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Kitebird staff</title>
+<title>Staff</title>
 <style>
   :root { --ink: #1d2330; --muted: #6b7280; --line: #e5e7eb; --bg: #f7f7f5; --brand: #2a6f6f; --ok: #1f7a3a; --no: #b42318; --warn: #a15c00; }
   * { box-sizing: border-box; }
@@ -29,7 +29,7 @@
 </head>
 <body>
 <header>
-  <h1>Kitebird staff</h1>
+  <h1 id="title">Staff</h1>
   <input id="key" type="password" placeholder="staff key (if the server has one)" size="28">
   <button id="reload">Refresh</button>
   <span class="spacer"></span>
@@ -122,6 +122,9 @@ async function load() {
 }
 $("reload").onclick = load;
 load();
+fetch("/api/business").then((r) => r.json()).then((b) => {
+  document.getElementById("title").textContent = b.name + " staff"; document.title = b.name + " staff";
+});
 </script>
 </body>
 </html>

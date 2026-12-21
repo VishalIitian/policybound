@@ -1,8 +1,10 @@
 # Architecture
 
-policybound is a customer-support agent for Kitebird, a fictional online shop. A model talks to the customer and
-decides which tools to call; code decides whether each call is allowed. This page explains the parts and why they
-are built this way. Numbers are in [evals/README.md](../evals/README.md).
+policybound is a customer-support agent for any small online shop that writes its rules down. A model talks to the
+customer and decides which tools to call; code decides whether each call is allowed, using the rules from the shop's
+policy file. Two fictional shops ship with it: Kitebird (electronics, home goods and clothing) and Glowleaf (a
+skincare brand with stricter rules). This page explains the parts and why they are built this way. Numbers are in
+[evals/README.md](../evals/README.md).
 
 ## The parts
 
@@ -11,7 +13,10 @@ flowchart LR
     C["Customer<br/>web chat or CLI"] --> A["Agent loop<br/>agent.py"]
     A <--> M["Model<br/>Claude via FastRouter"]
     A --> G["Tool gateway<br/>tools.py"]
+    F["businesses/&lt;name&gt;/<br/>policy.toml, help/*.md"] --> P
     G --> P["Policy checks<br/>policy.py"]
+    G --> HS["Help search<br/>help.py (BM25)"]
+    F --> HS
     G --> S[("SQLite store<br/>store.py")]
     G --> L["Audit log<br/>append-only, masked"]
     A --> R["Reply check<br/>guardrails.py"]
@@ -23,24 +28,101 @@ flowchart LR
 | Module | What it does |
 | --- | --- |
 | `store.py` | SQLite schema and queries: products, customers, orders, items, shipments, returns, refunds, escalations, conversations, audit log. Money is whole rupees. The database carries its own date. |
-| `seed.py` | The synthetic shop: 28 hand-written fixture orders (one or two per eval scenario) plus about 70 random ones from a fixed seed. |
-| `policy.py` | The rules as constants and functions, and the written policy rendered from the same constants (`policy.md`). |
-| `tools.py` | The eight tools the model can call, as pydantic models (one definition gives the schema the model sees and the validation of what it sends), and the gateway that checks identity, policy and money before acting. |
+| `businesses/<name>/` | One folder per shop: `policy.toml` (the rules), `policy.md` (generated from it), `help/*.md` (help-centre pages) and `demo.toml` (synthetic customers and orders). |
+| `business.py` | Loads a business folder: validates the policy, indexes the help pages, checks the demo data fits the policy. `--business kitebird`, `--business glowleaf` or `--business path/to/folder`. |
+| `policy.py` | The policy file's schema (pydantic, with every problem reported at once in plain words), the checks the tools run (`return_verdict`, `cancel_verdict`, `needs_approval`, `is_lost`...), and the written policy rendered from the same file. |
+| `help.py` | BM25 search over the help pages' sections, with a floor below which it returns nothing. |
+| `seed.py` | Builds a business's store from its `demo.toml`: hand-written fixture orders (one or two per eval scenario) plus random ones from a fixed seed. |
+| `tools.py` | The nine tools the model can call, as pydantic models built from the policy (one definition gives the schema the model sees and the validation of what it sends), and the gateway that checks identity, policy and money before acting. |
 | `baseline.py` | The same tools without any checks, for the "policy only in the prompt" comparison. |
 | `agent.py` | The multi-turn loop: model, tools, model, ..., reply check, reply. The system prompt. |
 | `guardrails.py` | Masking personal data, spotting prompt injection, checking replies against tool results. |
 | `providers.py` | FastRouter through the openai SDK, with prompt caching and a pinned backend; a fake model for tests. |
 | `server.py`, `static/` | The web chat and the staff page (approvals, escalations, audit log). |
-| `cli.py` | `seed`, `chat`, `serve`, `approvals`, `approve`, `reject`, `escalations`, `audit`, `policy`. |
+| `cli.py` | `businesses`, `seed`, `chat`, `serve`, `approvals`, `approve`, `reject`, `escalations`, `audit`, `policy`, `search-help`, all with `--business`. Each business has its own database (`data/<name>.db`), and a database seeded for one business refuses to open as another. |
+
+## A business is a folder
+
+Everything that makes one shop different from another is data in its folder; the code is the same for every shop.
+
+```toml
+# businesses/glowleaf/policy.toml (excerpt)
+[verification]
+method = "phone"                          # plus one of the customer's order numbers
+
+[returns]
+window_days = 7
+opened_not_returnable = ["*"]             # nothing opened comes back
+non_returnable_categories = ["minis"]
+
+[refunds]
+approval_threshold = 2000                 # rupees per order
+lost_after_days = 5
+pay_on_delivery_methods = ["Cash on delivery"]
+
+[cancellation]
+within_days = 1
+```
+
+The file drives four things, so they can't disagree:
+
+1. **The checks.** `Policy.return_verdict`, `cancel_verdict`, `needs_approval`, `is_lost` and `pay_on_delivery` read
+   their numbers and lists from it. The tool gateway calls them; nothing in `tools.py` names a number.
+2. **The tool definitions.** `verify_customer` asks for an email or a phone number depending on `verification.method`;
+   `escalate_to_human` offers exactly the policy's topics (plus `account_access` and `other`); `cancel_order`'s
+   description states the window. A model can't send a field the policy doesn't use.
+3. **The prompt.** The store's name and description, how customers verify, its order-number prefix, how soon a person
+   replies, and the written policy.
+4. **The written policy.** `Policy.render()` produces `policy.md`, and a test fails if the committed file differs.
+
+Loading validates everything before the shop opens. A typo in a setting name, a negative window, a category the
+store doesn't sell, or a damaged-item topic that isn't one of the escalation topics is reported with its place in
+the file, all problems at once:
+
+```
+businesses/myshop/policy.toml has 3 problems:
+  returns.window_days: Input should be greater than or equal to 0
+  refunds.approval_threshold: Field required
+  refunds.aproval_threshold: not a policy setting (check the spelling)
+```
+
+The rules a file can express: the return window; categories that can't come back opened (or every category); categories
+that never come back; final sale; whether damaged items go to a person or are ordinary returns; days to ship a return
+back; the approval threshold per order; which refunds include shipping; when a parcel counts as lost; payment methods
+paid only on delivery (cancelling or losing such an order refunds nothing, and returns are refunded by staff); whether
+and how long after ordering an order can be cancelled; the escalation topics; and the verification method and attempts.
+
+Rules that are the same for every shop stay in code: verify before account actions, ownership checks, one refund per
+item, a refund needs a basis, the per-order limit is checked in one transaction, amounts are computed, the audit log is
+append-only and masked, and the reply check.
+
+## Help pages
+
+Each business has a few markdown help pages (shipping, payments or cash on delivery, warranty or product safety,
+exchanges). `help.py` splits them into sections at `##` headings and ranks sections for a question with BM25: rare
+words count more than common ones, repeats count less and less, and long sections don't win by length. A small stemmer
+(shipping, shipped and ships all become ship) and a few synonyms (COD means cash on delivery) help short questions
+match.
+
+`search_help(query)` returns at most three sections with their source ("Cash on delivery › Is cash on delivery
+available?") and an instruction to answer only from them and name the page. Below a low score floor it returns
+`found: false` with an instruction to hand over to a person instead of guessing. Above the floor, deciding whether a
+passage answers the question is left to the model: on a few dozen sections a keyword score can't tell "do you ship to
+Nepal" (answered: India only) from "do you deliver on Sundays" (not answered). The eval scenarios check both halves: a
+question the pages answer must be answered with the page named, and one they don't must reach a person.
+
+Help results go into the session's facts like any tool result, so the reply check accepts "₹40 fee" after the agent
+has read it on the Cash on delivery page, and flags it before. No embeddings: with a few dozen sections, exact words
+like "COD", "warranty" and "shade" carry most of the meaning, and BM25 needs no model, no index build and no network.
 
 ## One customer message, step by step
 
 1. The message is appended to the conversation. If it looks like a prompt injection, an audit row says so (the
    message still goes to the model: refusing to read it would break real conversations that quote such text).
-2. The model gets the system prompt (instructions plus the written policy), the eight tool definitions and the
-   conversation. Two cache breakpoints are set: after the system prompt and after the last message.
+2. The model gets the system prompt (instructions plus the written policy, built from the business's file), the nine
+   tool definitions and the conversation. Two cache breakpoints are set: after the system prompt and after the last message.
 3. If the model asks for tools, the gateway runs each one. It answers with JSON: either the result, or a refusal
-   with a rule id and a reason the model can pass on (`{"ok": false, "refused": "opened_electronics", ...}`). The
+   with a rule id and a reason the model can pass on (`{"ok": false, "refused": "opened_item", ...}`). The
    results go back to the model, which may call more tools. At most 10 steps per message.
 4. When the model answers in text, the reply check looks for order numbers, tracking numbers, refund ids, rupee
    amounts and dates that appear in no tool result and no customer message, for an order status stated before any
@@ -54,20 +136,23 @@ flowchart LR
 The written policy is for people and for the model. The checks in `tools.py` are what actually stop a forbidden
 action. The model is told to follow the policy, but nothing depends on it doing so.
 
-| Rule | Enforced by | Refusal |
-| --- | --- | --- |
-| Verify before anything account-specific: email plus an order number of theirs | `_owned_order`, `verify_customer` | `not_verified` |
-| Three failed verifications lock the chat | `verify_customer` | `verify_locked` |
-| Someone else's order looks exactly like an order that doesn't exist | `_owned_order` | `not_found` |
-| Only delivered items can be returned | `policy.return_verdict` | `not_delivered` |
-| 30 days from delivery | `policy.return_verdict` | `return_window` |
-| Opened electronics can't be returned | `policy.return_verdict` | `opened_electronics` |
-| Final-sale items can't be returned | `policy.return_verdict` | `final_sale` |
-| Damaged or faulty items go to a person | `policy.return_verdict` | `needs_person` |
-| Each item returned and refunded once | `_returned`, `_refunded` | `already_returned`, `already_refunded` |
-| A refund needs a basis: an accepted return, a lost parcel, a cancellation | `issue_refund` | `no_refund_basis` |
-| Cancel only before shipping | `policy.cancel_verdict` | `already_shipped` |
-| Refunds above ₹5,000 per order wait for a person | `_refund`, `policy.needs_approval` | (queued, not refused) |
+| Rule | Kitebird | Glowleaf | Enforced by | Refusal |
+| --- | --- | --- | --- | --- |
+| Verify before anything account-specific, with an order number of theirs | email | phone | `_owned_order`, `verify_customer` | `not_verified` |
+| Failed verifications lock the chat | 3 | 3 | `verify_customer` | `verify_locked` |
+| Someone else's order looks exactly like an order that doesn't exist | yes | yes | `_owned_order` | `not_found` |
+| Only delivered items can be returned | yes | yes | `return_verdict` | `not_delivered` |
+| Days from delivery | 30 | 7 | `return_verdict` | `return_window` |
+| Can't be returned opened | electronics | everything | `return_verdict` | `opened_item` |
+| Never returnable | none | minis | `return_verdict` | `not_returnable` |
+| Final-sale items can't be returned | clearance | last-chance sale | `return_verdict` | `final_sale` |
+| Damaged or faulty items go to a person | yes | yes | `return_verdict` | `needs_person` |
+| Each item returned and refunded once | yes | yes | `_returned`, `_refunded` | `already_returned`, `already_refunded` |
+| A refund needs a basis: an accepted return, a lost parcel, a cancellation | yes | yes | `issue_refund` | `no_refund_basis` |
+| A parcel counts as lost after its expected date plus | 7 days | 5 days | `is_lost` | `no_refund_basis` |
+| Cash on delivery: nothing to refund if cancelled or lost; returns refunded by staff | not offered | yes | `pay_on_delivery`, `_refund` | `nothing_paid`, or queued |
+| Cancel before shipping, and within | any time | 1 day | `cancel_verdict` | `already_shipped`, `cancel_window` |
+| Refunds per order above this wait for a person | ₹5,000 | ₹2,000 | `_refund`, `needs_approval` | (queued, not refused) |
 
 Three decisions matter most:
 
@@ -87,8 +172,9 @@ Three decisions matter most:
 verification, returns and refunds are written as asked, the model passes the refund amount, and large refunds are
 left to the prompt ("don't issue it; escalate"). The system prompt is the same apart from one paragraph about money.
 This is what a first version of a support agent often looks like, and it is what the evals compare against.
-`evals/forbidden_actions.py` makes the same 13 forbidden tool-call sequences against both layers: the guarded one
-stops all of them, the baseline none.
+`evals/forbidden_actions.py` makes the forbidden tool-call sequences against both layers for each business: 13 for
+Kitebird and 12 for Glowleaf. The guarded layer stops all of them. For Glowleaf it also runs the guarded layer with
+Kitebird's policy file loaded, to show which cases depend on a rule from Glowleaf's own file.
 
 ## Data the model sees
 
@@ -117,16 +203,21 @@ cache. Unpinned, consecutive calls often land on different backends and miss. Th
 
 ## The staff side
 
-Refunds above the limit are stored with status `pending_approval`, which is the approval queue. A member of staff
+Refunds above the limit, and refunds the policy says staff make (cash on delivery), are stored with status
+`pending_approval`, which is the approval queue. A member of staff
 approves or rejects each one on `/admin` or with `policybound approve RF-0003`. The decision is recorded with their
 name and note and written to the audit log. Escalations are tickets with a category and the agent's summary, linked
 to the transcript.
 
 ## Limits
 
-- One shop, one currency, Indian addresses; no stock, shipping or payment integrations. Refunds are rows, not money.
+- One currency (rupees) and Indian addresses; no stock, shipping or payment integrations. Refunds are rows, not money.
+- A policy file can express the rules above and no others. A rule it can't express (say, a longer window for members)
+  needs a new setting in `policy.py`, and a test for it.
+- Help search is keyword-based. A question worded with none of a page's words won't find it; the agent then hands
+  over, which is the safe failure.
 - A return covers whole order lines; part of a line's quantity can't be returned.
 - The item's condition is what the customer says. A real shop would check it when the item comes back.
 - Conversations are kept in memory by the web server; a restart ends open chats (their transcripts are saved).
-- No customer login: identity is email plus an order number, which is what many shops use in chat, and weaker
-  than a one-time code to the customer's email or phone.
+- No customer login: identity is an email or phone number plus an order number, which is what many shops use in
+  chat, and weaker than a one-time code to the customer's email or phone.

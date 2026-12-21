@@ -2,11 +2,11 @@
 
 This is what a first version of a support agent usually looks like: the model gets the policy in its system prompt
 and tools that are thin wrappers around the database. The tool names, descriptions and order data are the same as
-in tools.py; what's missing is every check:
+in tools.py, built from the same policy file; what's missing is every check:
 
-- no identity gate (verify_customer still says whether an email matches, but nothing stops a lookup without it)
-- no return-window, opened-electronics, final-sale or once-per-item checks
-- no refund basis and no automatic limit: the model passes the amount, and the refund is issued at once
+- no identity gate (verify_customer still says whether the details match, but nothing stops a lookup without it)
+- no return-window, opened-item, non-returnable, final-sale or once-per-item checks
+- no refund basis and no approval threshold: the model passes the amount, and the refund is issued at once
   (the prompt tells it to escalate large refunds instead)
 - cancel_order cancels whatever it's given
 
@@ -39,7 +39,7 @@ class issue_refund(BaseModel):
 
 
 class cancel_order(BaseModel):
-    """Cancel an order. Refund it afterwards with issue_refund (reason 'cancellation')."""
+    """Cancel an order. Refund it afterwards with issue_refund (reason 'cancellation') if the policy says so."""
 
     order_id: str
 
@@ -53,13 +53,13 @@ class check_return_eligibility(BaseModel):
     condition: T.Condition = Field(description="The condition the customer describes. Ask if you don't know.")
 
 
-RAW_MODELS = [T.verify_customer, T.list_orders, T.lookup_order, check_return_eligibility, T.create_return,
-              issue_refund, cancel_order, T.escalate_to_human]
-
-
 class RawTools(T.Tools):
     mode = "prompt_only"
-    models = RAW_MODELS
+
+    def build_models(self) -> list[type[BaseModel]]:
+        return [T.verify_model(self.policy), T.list_orders, T.lookup_order, check_return_eligibility,
+                T.create_return, issue_refund, cancel_order, T.escalate_model(self.policy),
+                T.help_model(self.business.help.pages)]
 
     def _order(self, order_id: str) -> tuple[dict | None, dict | None]:
         order = self.store.order(order_id)
@@ -67,13 +67,13 @@ class RawTools(T.Tools):
             return None, refused(P.NOT_FOUND, f"There is no order {order_id.strip().upper()}.")
         return order, None
 
-    def verify_customer(self, email: str, order_id: str) -> dict:
-        customer = self.store.customer_by_email(email)
+    def verify_customer(self, order_id: str, email: str | None = None, phone: str | None = None) -> dict:
+        customer = self._find_customer(email, phone)
         order = self.store.order(order_id)
         if customer and order and order["customer_id"] == customer["id"]:
             self.session.customer_id = customer["id"]
             return {"ok": True, "verified": True, "customer_name": customer["name"]}
-        return refused(P.NOT_VERIFIED, "That email and order number don't match our records.")
+        return refused(P.NOT_VERIFIED, "Those details and order number don't match our records.")
 
     def lookup_order(self, order_id: str) -> dict:
         order, refusal = self._order(order_id)
@@ -103,7 +103,7 @@ class RawTools(T.Tools):
             return refusal
         items = self._items(order, item_ids)
         today = self._today()
-        back_by = (today + timedelta(days=P.SHIP_BACK_DAYS)).isoformat()
+        back_by = (today + timedelta(days=self.policy.returns.ship_back_days)).isoformat()
         ids = []
         with self.store.tx() as c:
             for item in items:

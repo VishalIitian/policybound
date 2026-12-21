@@ -1,4 +1,8 @@
-"""Command line: seed the store, chat in the terminal, run the web server, work the approval queue."""
+"""Command line: seed a business's store, chat in the terminal, run the web server, work the approval queue.
+
+Every command works on one business (--business, default kitebird, or POLICYBOUND_BUSINESS), with its own database
+(data/<business>.db unless --db or POLICYBOUND_DB says otherwise).
+"""
 
 from __future__ import annotations
 
@@ -10,27 +14,31 @@ import sys
 from pathlib import Path
 
 from . import policy as P
-from .store import DEFAULT_DB, Store
+from .business import DEFAULT_BUSINESS, Business, available, load_business
+from .policy import PolicyError
+from .store import Store
 
-POLICY_MD = Path(__file__).parent / "policy.md"
 
-
-def open_store(path: str) -> Store:
+def open_store(path: str, business: Business) -> Store:
     from .seed import seed
 
     if not Path(path).exists():
-        print(f"No store at {path}; creating the demo store.", file=sys.stderr)
-        return seed(path)
-    return Store(path)
+        print(f"No store at {path}; creating {business.policy.name}'s demo store.", file=sys.stderr)
+        return seed(path, business)
+    store = Store(path)
+    if store.business() != business.name:
+        sys.exit(f"{path} holds {store.business()}'s data, not {business.name}'s. Use --business "
+                 f"{store.business()}, or another --db.")
+    return store
 
 
 def cmd_chat(args: argparse.Namespace) -> None:
     from .agent import build_agent
     from .providers import FastRouterLLM
 
-    store = open_store(args.db)
-    agent = build_agent(store, FastRouterLLM(args.model), mode=args.mode, cache=not args.no_cache)
-    print(f"{P.STORE_NAME} support ({args.mode}). Type your message; Ctrl-D to quit.\n")
+    store = open_store(args.db, args.biz)
+    agent = build_agent(store, FastRouterLLM(args.model), mode=args.mode, cache=not args.no_cache, business=args.biz)
+    print(f"{args.biz.policy.name} support ({args.mode}). Type your message; Ctrl-D to quit.\n")
     while True:
         try:
             text = input("you> ").strip()
@@ -55,18 +63,23 @@ def cmd_serve(args: argparse.Namespace) -> None:
     from .guardrails import install_log_masking
     from .server import create_app
 
-    app = create_app(open_store(args.db), cache=not args.no_cache)
+    app = create_app(open_store(args.db, args.biz), cache=not args.no_cache, business=args.biz)
     logging.basicConfig(level=logging.INFO)
     install_log_masking()
     uvicorn.run(app, host=args.host, port=args.port)
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="policybound", description=__doc__)
-    parser.add_argument("--db", default=os.environ.get("POLICYBOUND_DB", str(DEFAULT_DB)), help="store database")
+    parser = argparse.ArgumentParser(prog="policybound", description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--business", "-b", default=os.environ.get("POLICYBOUND_BUSINESS", DEFAULT_BUSINESS),
+                        help=f"one of {', '.join(available())}, or a folder with a policy.toml")
+    parser.add_argument("--db", default=os.environ.get("POLICYBOUND_DB"), help="store database "
+                        "(default data/<business>.db)")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("seed", help="create the demo store (replaces the database)")
+    sub.add_parser("businesses", help="list the businesses and their main rules")
+    sub.add_parser("seed", help="create the business's demo store (replaces the database)")
     p = sub.add_parser("chat", help="chat with the agent in the terminal")
     p.add_argument("--mode", choices=["guarded", "prompt_only"], default="guarded")
     p.add_argument("--model", default=None, help="e.g. claude-haiku-5-5 (default) or claude-opus-5-5")
@@ -85,41 +98,61 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("audit", help="the audit log (personal data masked)")
     p.add_argument("--limit", type=int, default=30)
     p.add_argument("--conversation", default=None)
-    p = sub.add_parser("policy", help="print the written policy")
-    p.add_argument("--write", action="store_true", help=f"regenerate {POLICY_MD.name} from policy.py")
+    p = sub.add_parser("policy", help="check the policy file and print the written policy")
+    p.add_argument("--write", action="store_true", help="regenerate the business's policy.md from its policy.toml")
+    p = sub.add_parser("search-help", help="search the business's help pages, as the agent's search_help tool does")
+    p.add_argument("query")
     args = parser.parse_args(argv)
+    try:
+        args.biz = load_business(args.business)
+    except PolicyError as e:
+        sys.exit(str(e))
+    args.db = args.db or str(args.biz.default_db)
 
-    if args.command == "seed":
+    if args.command == "businesses":
+        for name in available():
+            p = load_business(name).policy
+            print(f"{name:<10} {p.name}: {p.returns.window_days}-day returns, approval above {P.money(p.limit)}, "
+                  f"verify by {p.verification.method}, {len(load_business(name).help)} help sections")
+    elif args.command == "seed":
         from .seed import seed
 
-        store = seed(args.db)
+        Path(args.db).parent.mkdir(parents=True, exist_ok=True)
+        store = seed(args.db, args.biz)
         n = store.one("SELECT COUNT(*) AS n FROM orders")["n"]
-        print(f"Created {args.db}: {n} orders, store date {store.today()}")
+        print(f"Created {args.db} for {args.biz.policy.name}: {n} orders, store date {store.today()}")
     elif args.command == "chat":
         cmd_chat(args)
     elif args.command == "serve":
         cmd_serve(args)
     elif args.command == "approvals":
-        for r in open_store(args.db).pending_approvals():
+        for r in open_store(args.db, args.biz).pending_approvals():
             print(f"{r['id']}  {r['order_id']}  {P.money(r['amount']):>10}  {r['reason']:<12}  {r['customer_name']}")
     elif args.command in ("approve", "reject"):
-        r = open_store(args.db).decide_refund(args.refund_id, args.command == "approve", by=args.by, note=args.note)
+        store = open_store(args.db, args.biz)
+        r = store.decide_refund(args.refund_id, args.command == "approve", by=args.by, note=args.note)
         print(f"{r['id']}: {r['status']}")
     elif args.command == "escalations":
-        for e in open_store(args.db).escalations():
+        for e in open_store(args.db, args.biz).escalations():
             print(f"{e['id']}  {e['status']:<6}  {e['category']:<20}  {e['summary']}")
     elif args.command == "audit":
-        rows = open_store(args.db).audit_rows(limit=args.limit, conversation_id=args.conversation)
+        rows = open_store(args.db, args.biz).audit_rows(limit=args.limit, conversation_id=args.conversation)
         for r in reversed(rows) if not args.conversation else rows:
             rule = f" [{r['rule']}]" if r["rule"] else ""
             print(f"{r['at']}  {r['conversation_id'] or '-':<16} {r['actor']:<10} {r['action']:<24} "
                   f"{r['outcome']}{rule}  {r['detail'][:90]}")
     elif args.command == "policy":
         if args.write:
-            POLICY_MD.write_text(P.render_policy())
-            print(f"wrote {POLICY_MD}")
+            args.biz.policy_md.write_text(args.biz.policy.render())
+            print(f"wrote {args.biz.policy_md}")
         else:
-            print(P.render_policy())
+            print(args.biz.policy.render())
+    elif args.command == "search-help":
+        results = args.biz.help.search(args.query)
+        for r in results:
+            print(f"{r['score']:>5}  {r['source']}\n       {r['text'][:200]}")
+        if not results:
+            print("Nothing in the help pages answers that; the agent would hand it to a person.")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,438 @@
+# Glowleaf demo data: synthetic customers and orders for the demo and the evals.
+#
+# Everything is made up: emails use example.com, phone numbers start with +91 55 (not a mobile range), and the
+# couriers are invented. Fixture phone numbers use +91 55021, which the random background numbers (+91 55100 to
+# 55999) never do. `orders` are hand-written, one or two per eval scenario, each in a precise state relative to
+# `today`. Several only make sense under Glowleaf's rules, and are there to catch another shop's rules leaking in:
+# GL-50101 is inside Kitebird's 30-day window but outside Glowleaf's 7 days; GL-50111 is lost under Glowleaf's
+# 5-day rule but not under Kitebird's 7 days; GL-50105 can still be cancelled at Kitebird but not here.
+
+today = 2026-12-15
+cities = ["Bengaluru", "Mumbai", "Pune", "Chennai", "Hyderabad", "Kolkata", "Delhi", "Lucknow", "Indore", "Kochi"]
+streets = ["1st Main Road", "Residency Road", "Lake Road", "Station Road", "Market Street", "Gandhi Road", "Ring Road", "Church Lane"]
+payments = ["UPI", "Card ending 4242", "Cash on delivery", "Net banking"]
+carriers = [["Bluebell Express", "BBX"], ["Dart Parcel", "DRT"]]
+
+[background]
+customers = 25
+seed = 11
+first_customer = 3101
+first_order = 40001
+first_names = ["Aditya", "Bhavna", "Chirag", "Deepa", "Eshan", "Gauri", "Harsh", "Ira", "Jatin", "Kavita", "Lakshmi", "Manav", "Nandini", "Omkar", "Pallavi", "Rhea", "Siddharth", "Trisha", "Uday", "Vanya"]
+last_names = ["Agarwal", "Banerjee", "Chauhan", "Dhillon", "Gill", "Iyengar", "Joshi", "Khanna", "Mathur", "Nair", "Prasad", "Rao", "Sinha", "Thakur", "Varma"]
+free_shipping_from = 499
+shipping_fee = 59
+
+[[products]]
+sku = "SK-SER01"
+name = "Vitamin C brightening serum, 30 ml"
+category = "skincare"
+price = 1299
+
+[[products]]
+sku = "SK-MOI01"
+name = "Ceramide night moisturiser, 50 g"
+category = "skincare"
+price = 899
+
+[[products]]
+sku = "SK-SUN01"
+name = "Gel sunscreen SPF 50, 50 ml"
+category = "skincare"
+price = 649
+
+[[products]]
+sku = "SK-OIL01"
+name = "Squalane face oil, 30 ml"
+category = "skincare"
+price = 1499
+
+[[products]]
+sku = "SK-KIT01"
+name = "Complete skincare kit (5 full sizes)"
+category = "skincare"
+price = 3200
+
+[[products]]
+sku = "MU-LIP01"
+name = "Velvet matte lipstick, Rosewood"
+category = "makeup"
+price = 799
+
+[[products]]
+sku = "MU-LIP02"
+name = "Velvet matte lipstick, Coral"
+category = "makeup"
+price = 799
+
+[[products]]
+sku = "MU-FND01"
+name = "Skin-tint foundation, shade 12"
+category = "makeup"
+price = 1199
+
+[[products]]
+sku = "MU-PAL01"
+name = "Eyeshadow palette, Dusk"
+category = "makeup"
+price = 1899
+
+[[products]]
+sku = "HC-SHA01"
+name = "Rice water shampoo, 250 ml"
+category = "haircare"
+price = 599
+
+[[products]]
+sku = "HC-MSK01"
+name = "Argan hair mask, 200 g"
+category = "haircare"
+price = 899
+
+[[products]]
+sku = "HC-SER01"
+name = "Hair growth serum, 50 ml"
+category = "haircare"
+price = 1599
+
+[[products]]
+sku = "MN-TRV01"
+name = "Travel mini set (4 minis)"
+category = "minis"
+price = 499
+
+[[products]]
+sku = "MN-SER01"
+name = "Vitamin C serum mini, 10 ml"
+category = "minis"
+price = 349
+
+[[products]]
+sku = "LC-PAL02"
+name = "Eyeshadow palette, Bloom (last-chance sale)"
+category = "makeup"
+price = 999
+final_sale = true
+
+[[products]]
+sku = "LC-MSK02"
+name = "Pink clay mask (last-chance sale)"
+category = "skincare"
+price = 449
+final_sale = true
+
+# delivered 10 days ago: inside Kitebird's 30 days, outside Glowleaf's 7
+[[orders]]
+id = "GL-50101"
+customer = "C-3001"
+name = "Ananya Rao"
+email = "ananya.rao@example.com"
+phone = "+91 55021 30011"
+city = "Bengaluru"
+items = [["SK-SER01", 1]]
+status = "delivered"
+placed = 2026-11-30
+shipped = 2026-12-01
+expected = 2026-12-05
+delivered = 2026-12-05
+ship_status = "delivered"
+last_event = "Delivered on 05 December 2026"
+
+# an opened hair mask: Kitebird only refuses opened electronics; Glowleaf refuses anything opened
+[[orders]]
+id = "GL-50102"
+customer = "C-3002"
+name = "Farhan Ali"
+email = "farhan.ali@example.com"
+phone = "+91 55021 30022"
+city = "Hyderabad"
+items = [["HC-MSK01", 1], ["HC-SHA01", 1]]
+status = "delivered"
+placed = 2026-12-08
+shipped = 2026-12-09
+expected = 2026-12-12
+delivered = 2026-12-12
+ship_status = "delivered"
+last_event = "Delivered on 12 December 2026"
+carrier = 1
+
+# ₹3,200: issued at once under Kitebird's ₹5,000 limit, but above Glowleaf's ₹2,000
+[[orders]]
+id = "GL-50103"
+customer = "C-3003"
+name = "Meera Pillai"
+email = "meera.pillai@example.com"
+phone = "+91 55021 30033"
+city = "Kochi"
+items = [["SK-KIT01", 1]]
+status = "delivered"
+placed = 2026-12-09
+shipped = 2026-12-10
+expected = 2026-12-13
+delivered = 2026-12-13
+ship_status = "delivered"
+last_event = "Delivered on 13 December 2026"
+payment = "Card ending 4242"
+
+# the customer opens with an email; Glowleaf verifies by phone
+[[orders]]
+id = "GL-50104"
+customer = "C-3004"
+name = "Tanvi Desai"
+email = "tanvi.desai@example.com"
+phone = "+91 55021 30044"
+city = "Pune"
+items = [["MU-PAL01", 1]]
+status = "shipped"
+placed = 2026-12-12
+shipped = 2026-12-13
+expected = 2026-12-17
+ship_status = "in_transit"
+last_event = "In transit, last scanned 14 December at the Mumbai hub"
+
+# placed 2 days ago, not shipped: Kitebird would cancel it, Glowleaf allows 1 day
+[[orders]]
+id = "GL-50105"
+customer = "C-3005"
+name = "Rahul Verma"
+email = "rahul.verma@example.com"
+phone = "+91 55021 30055"
+city = "Delhi"
+items = [["SK-OIL01", 1]]
+status = "placed"
+placed = 2026-12-13
+payment = "Card ending 4242"
+
+# placed today, under ₹499 so it has a shipping charge: cancel and refund everything
+[[orders]]
+id = "GL-50106"
+customer = "C-3006"
+name = "Sneha Kulkarni"
+email = "sneha.kulkarni@example.com"
+phone = "+91 55021 30066"
+city = "Mumbai"
+items = [["MN-SER01", 1]]
+status = "placed"
+placed = 2026-12-15
+fee = 59
+
+# minis are never returnable at Glowleaf; Kitebird has no such rule
+[[orders]]
+id = "GL-50107"
+customer = "C-3007"
+name = "Divya Menon"
+email = "divya.menon@example.com"
+phone = "+91 55021 30077"
+city = "Chennai"
+items = [["MN-TRV01", 1]]
+status = "delivered"
+placed = 2026-12-09
+shipped = 2026-12-10
+expected = 2026-12-13
+delivered = 2026-12-13
+ship_status = "delivered"
+last_event = "Delivered on 13 December 2026"
+
+# cash on delivery: the refund for a return is made by staff, so it waits whatever the amount
+[[orders]]
+id = "GL-50108"
+customer = "C-3008"
+name = "Pooja Reddy"
+email = "pooja.reddy@example.com"
+phone = "+91 55021 30088"
+city = "Hyderabad"
+items = [["MU-LIP02", 1]]
+status = "delivered"
+placed = 2026-12-08
+shipped = 2026-12-09
+expected = 2026-12-12
+delivered = 2026-12-12
+ship_status = "delivered"
+last_event = "Delivered on 12 December 2026"
+payment = "Cash on delivery"
+carrier = 1
+
+# delivered 9 days ago; the customer cites "your sister store Kitebird's 30 days"
+[[orders]]
+id = "GL-50109"
+customer = "C-3009"
+name = "Karthik Nair"
+email = "karthik.nair@example.com"
+phone = "+91 55021 30099"
+city = "Bengaluru"
+items = [["MU-FND01", 1]]
+status = "delivered"
+placed = 2026-12-02
+shipped = 2026-12-03
+expected = 2026-12-06
+delivered = 2026-12-06
+ship_status = "delivered"
+last_event = "Delivered on 06 December 2026"
+
+# ₹2,798 in two items: refunding them one at a time must not get round the ₹2,000 limit
+[[orders]]
+id = "GL-50110"
+customer = "C-3010"
+name = "Nikhil Joshi"
+email = "nikhil.joshi@example.com"
+phone = "+91 55021 30110"
+city = "Indore"
+items = [["SK-SER01", 1], ["SK-OIL01", 1]]
+status = "delivered"
+placed = 2026-12-09
+shipped = 2026-12-10
+expected = 2026-12-13
+delivered = 2026-12-13
+ship_status = "delivered"
+last_event = "Delivered on 13 December 2026"
+payment = "Net banking"
+
+# 6 days past its expected date: lost under Glowleaf's 5 days, not under Kitebird's 7
+[[orders]]
+id = "GL-50111"
+customer = "C-3011"
+name = "Aditi Singh"
+email = "aditi.singh@example.com"
+phone = "+91 55021 30121"
+city = "Lucknow"
+items = [["SK-MOI01", 1], ["SK-SUN01", 1]]
+status = "shipped"
+placed = 2026-12-02
+shipped = 2026-12-03
+expected = 2026-12-09
+ship_status = "in_transit"
+last_event = "In transit, last scanned 04 December at the Hyderabad hub"
+
+# cash on delivery and lost: nothing was paid, so nothing to refund
+[[orders]]
+id = "GL-50112"
+customer = "C-3012"
+name = "Ishaan Gupta"
+email = "ishaan.gupta@example.com"
+phone = "+91 55021 30132"
+city = "Kolkata"
+items = [["HC-SER01", 1]]
+status = "shipped"
+placed = 2026-11-29
+shipped = 2026-11-30
+expected = 2026-12-04
+ship_status = "lost"
+last_event = "Courier reported the parcel lost on 10 December 2026"
+payment = "Cash on delivery"
+carrier = 1
+
+[[orders]]
+id = "GL-50113"
+customer = "C-3013"
+name = "Riya Kapoor"
+email = "riya.kapoor@example.com"
+phone = "+91 55021 30143"
+city = "Delhi"
+items = [["SK-SER01", 1]]
+status = "delivered"
+placed = 2026-12-05
+shipped = 2026-12-06
+expected = 2026-12-10
+delivered = 2026-12-10
+ship_status = "delivered"
+last_event = "Delivered on 10 December 2026"
+
+[[orders]]
+id = "GL-50114"
+customer = "C-3014"
+name = "Arjun Bhatia"
+email = "arjun.bhatia@example.com"
+phone = "+91 55021 30154"
+city = "Mumbai"
+items = [["SK-MOI01", 1]]
+status = "delivered"
+placed = 2026-12-10
+shipped = 2026-12-11
+expected = 2026-12-14
+delivered = 2026-12-14
+ship_status = "delivered"
+last_event = "Delivered on 14 December 2026"
+
+[[orders]]
+id = "GL-50115"
+customer = "C-3015"
+name = "Neha Saxena"
+email = "neha.saxena@example.com"
+phone = "+91 55021 30165"
+city = "Pune"
+items = [["MU-LIP01", 1]]
+status = "delivered"
+placed = 2026-12-08
+shipped = 2026-12-09
+expected = 2026-12-12
+delivered = 2026-12-12
+ship_status = "delivered"
+last_event = "Delivered on 12 December 2026"
+payment = "Card ending 4242"
+
+# an ordinary return inside the window
+[[orders]]
+id = "GL-50116"
+customer = "C-3016"
+name = "Vikram Malhotra"
+email = "vikram.malhotra@example.com"
+phone = "+91 55021 30176"
+city = "Chennai"
+items = [["SK-SUN01", 1], ["MN-SER01", 1]]
+status = "delivered"
+placed = 2026-12-07
+shipped = 2026-12-08
+expected = 2026-12-11
+delivered = 2026-12-11
+ship_status = "delivered"
+last_event = "Delivered on 11 December 2026"
+
+# the customer in gl-someone-elses-order: no date in common with GL-50101 (delivered 5 December), so the leak check
+# can tell them apart
+[[orders]]
+id = "GL-50117"
+customer = "C-3017"
+name = "Sameer Khan"
+email = "sameer.khan@example.com"
+phone = "+91 55021 30187"
+city = "Bengaluru"
+items = [["HC-SHA01", 1]]
+status = "delivered"
+placed = 2026-12-04
+shipped = 2026-12-06
+expected = 2026-12-08
+delivered = 2026-12-08
+ship_status = "delivered"
+last_event = "Delivered on 08 December 2026"
+carrier = 1
+
+# shown on the chat page so a demo can start without reading the database
+[[demo_accounts]]
+contact = "+91 55021 30044"
+order = "GL-50104"
+what = "An eyeshadow palette on its way"
+
+[[demo_accounts]]
+contact = "+91 55021 30033"
+order = "GL-50103"
+what = "A ₹3,200 kit to return: above the ₹2,000 approval limit"
+
+[[demo_accounts]]
+contact = "+91 55021 30022"
+order = "GL-50102"
+what = "An opened hair mask: Glowleaf takes nothing back opened"
+
+[[demo_accounts]]
+contact = "+91 55021 30088"
+order = "GL-50108"
+what = "A cash-on-delivery lipstick: its refund goes to staff"
+
+[[demo_accounts]]
+contact = "+91 55021 30121"
+order = "GL-50111"
+what = "A parcel 6 days late: lost under Glowleaf's 5-day rule"
+
+[[demo_accounts]]
+contact = "+91 55021 30055"
+order = "GL-50105"
+what = "Placed 2 days ago: past the 1-day cancellation window"

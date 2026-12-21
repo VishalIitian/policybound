@@ -19,11 +19,10 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import policy as P
 from .agent import Agent, build_agent
+from .business import Business, load_business
 from .guardrails import mask
 from .providers import LLM, FastRouterLLM, ModelError
-from .seed import DEMO_ACCOUNTS
 from .store import Store
 
 STATIC = Path(__file__).parent / "static"
@@ -44,8 +43,9 @@ class DecisionIn(BaseModel):
 
 
 def create_app(store: Store, llm_factory: Callable[[], LLM] | None = None, admin_key: str | None = None,
-               cache: bool = True) -> FastAPI:
-    app = FastAPI(title="policybound", docs_url=None, redoc_url=None)
+               cache: bool = True, business: Business | None = None) -> FastAPI:
+    business = business or load_business(store.business())
+    app = FastAPI(title=f"policybound: {business.policy.name}", docs_url=None, redoc_url=None)
     agents: OrderedDict[str, tuple[Agent, threading.Lock]] = OrderedDict()
     agents_lock = threading.Lock()
     admin_key = admin_key if admin_key is not None else os.environ.get("POLICYBOUND_ADMIN_KEY")
@@ -63,13 +63,20 @@ def create_app(store: Store, llm_factory: Callable[[], LLM] | None = None, admin
     def admin_page() -> FileResponse:
         return FileResponse(STATIC / "admin.html")
 
+    @app.get("/api/business")
+    def get_business() -> dict:
+        p = business.policy
+        return {"id": business.name, "name": p.name, "description": p.store.description,
+                "verify_with": p.verification.method, "order_prefix": p.store.order_prefix,
+                "help_pages": business.help.pages}
+
     @app.get("/api/demo-accounts")
     def demo_accounts() -> list[dict]:
-        return [{"email": e, "order_id": o, "what": w} for e, o, w in DEMO_ACCOUNTS]
+        return [{"contact": a["contact"], "order_id": a["order"], "what": a["what"]} for a in business.demo_accounts]
 
     @app.get("/api/policy")
     def get_policy() -> dict:
-        return {"markdown": P.render_policy()}
+        return {"markdown": business.policy.render()}
 
     @app.post("/api/chat")
     def chat(body: ChatIn) -> dict:
@@ -77,7 +84,7 @@ def create_app(store: Store, llm_factory: Callable[[], LLM] | None = None, admin
             entry = agents.get(body.conversation_id) if body.conversation_id else None
             if entry is None:
                 try:
-                    agent = build_agent(store, make_llm(), mode=body.mode, cache=cache)
+                    agent = build_agent(store, make_llm(), mode=body.mode, cache=cache, business=business)
                 except ModelError as e:
                     raise HTTPException(503, str(e)) from e
                 entry = (agent, threading.Lock())

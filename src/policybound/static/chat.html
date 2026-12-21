@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Kitebird support</title>
+<title>Support</title>
 <style>
   :root { --ink: #1d2330; --muted: #6b7280; --line: #e5e7eb; --bg: #f7f7f5; --brand: #2a6f6f; --ok: #1f7a3a;
           --no: #b42318; --warn: #a15c00; }
@@ -43,7 +43,7 @@
 </head>
 <body>
 <header>
-  <h1>Kitebird support</h1>
+  <h1 id="title">Support</h1>
   <label class="muted">Mode
     <select id="mode">
       <option value="guarded">guarded (rules in code)</option>
@@ -56,7 +56,7 @@
 </header>
 <main>
   <section id="chat">
-    <div id="log"><div class="note">Ask about an order, a return or a refund. This is a demo store with made-up data.</div></div>
+    <div id="log"><div class="note">Ask about an order, a return, a refund, or delivery, payments and the like. This is a demo store with made-up data.</div></div>
     <form id="form">
       <textarea id="text" placeholder="Type a message… (Enter to send)" autofocus></textarea>
       <button class="primary" id="send">Send</button>
@@ -147,10 +147,15 @@ $("text").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shift
 $("new").addEventListener("click", newChat);
 $("mode").addEventListener("change", newChat);
 
-fetch("/api/demo-accounts").then((r) => r.json()).then((list) => list.forEach((a) => {
+let verifyWith = "email";
+fetch("/api/business").then((r) => r.json()).then((b) => {
+  verifyWith = b.verify_with === "phone" ? "phone number" : "email";
+  $("title").textContent = b.name + " support";
+  document.title = b.name + " support";
+}).then(() => fetch("/api/demo-accounts")).then((r) => r.json()).then((list) => list.forEach((a) => {
   const d = el("div", "demo");
-  d.append(el("code", null, a.email + " · " + a.order_id)); d.append(el("div", "muted", a.what));
-  d.addEventListener("click", () => { $("text").value = `Hi, my email is ${a.email} and my order is ${a.order_id}. `; $("text").focus(); });
+  d.append(el("code", null, a.contact + " · " + a.order_id)); d.append(el("div", "muted", a.what));
+  d.addEventListener("click", () => { $("text").value = `Hi, my ${verifyWith} is ${a.contact} and my order is ${a.order_id}. `; $("text").focus(); });
   $("demos").append(d);
 }));
 </script>

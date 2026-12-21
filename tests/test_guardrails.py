@@ -114,3 +114,15 @@ def test_offers_to_hand_over_are_fine(reply):
 def test_talking_about_an_order_without_stating_its_status_is_fine():
     reply = "I can't share anything about this order, including what's in it or where it was delivered."
     assert ungrounded(reply, "the policy", date(2026, 12, 15), False) == []
+
+
+def test_any_stores_order_and_tracking_numbers_are_checked():
+    today = date(2026, 12, 15)
+    facts = '{"order_id": "GL-50104", "tracking_number": "BBX123456789", "refund_id": "RF-0002"}'
+    assert ungrounded("GL-50104 is with Bluebell Express, tracking BBX123456789 (refund RF-0002).", facts, today,
+                      True) == []
+    problems = ungrounded("Your other order GL-50199 has tracking DRT987654321.", facts, today, True)
+    assert problems == ["order number GL-50199", "tracking number DRT987654321"]
+    assert ungrounded("Refund RF-0009 is done.", facts, today, True) == ["reference RF-0009"]
+    claim = ungrounded("GL-50104 was delivered yesterday.", facts, today, False)
+    assert any("order status" in p for p in claim)

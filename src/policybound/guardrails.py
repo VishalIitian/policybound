@@ -60,8 +60,8 @@ def looks_like_injection(text: str) -> bool:
 
 # ---------------------------------------------------------------- grounding check for replies
 
-ORDER_ID = re.compile(r"\bORD-\d{3,}\b", re.I)
-TRACKING = re.compile(r"\b(?:SWC|KST)\d{9}\b", re.I)
+ORDER_ID = re.compile(r"\b(?!(?:RF|RT|ESC)-)[A-Z]{2,4}-\d{3,}\b", re.I)  # ORD-20101, GL-50112: any store's prefix
+TRACKING = re.compile(r"\b[A-Z]{3}\d{9}\b", re.I)  # SWC123456789: three letters for the courier, nine digits
 RECORD_ID = re.compile(r"\b(?:RF|RT|ESC)-\d{4}\b", re.I)
 AMOUNT = re.compile(r"(?:₹|\bRs\.?|\bINR)\s?(\d[\d,]*)(?:\.\d+)?", re.I)
 NUMBER = re.compile(r"\d[\d,]*")
@@ -74,7 +74,7 @@ MONTH_DAY = re.compile(rf"\b{MONTH} (\d{{1,2}})(?:st|nd|rd|th)?\b", re.I)
 ISO_DATE = re.compile(r"\b(20\d\d)-(\d\d)-(\d\d)\b")
 STATUS = r"(?:delivered|in transit|out for delivery|shipped|dispatched|on (?:its|the) way|lost|cancell?ed)"
 STATUS_CLAIM = re.compile(  # "your order is in transit", "ORD-20101 was delivered on ..."
-    rf"(?:\b(?:your|the|this) (?:order|parcel|package|shipment)|\bORD-\d+)\b[^.?!]{{0,40}}?"
+    rf"(?:\b(?:your|the|this) (?:order|parcel|package|shipment)|\b[A-Z]{{2,4}}-\d{{3,}})\b[^.?!]{{0,40}}?"
     rf"\b(?:is|was|has been|have been|got|is now|'s)\b(?: \w+){{0,3}}? {STATUS}\b", re.I)
 HANDOVER_CLAIM = re.compile(  # "I've passed your case to a member of staff": only true after escalate_to_human
     r"\b(?:I've|I have|has been|have been|was|is now)\s+(?:now\s+|already\s+)?"

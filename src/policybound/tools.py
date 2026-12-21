@@ -1,17 +1,23 @@
 """The tools the agent can call, and the gateway that runs them.
 
-The model only asks; this layer decides. Before anything is read or changed it checks, in code:
+The model only asks; this layer decides. Every rule comes from the business's policy file (policy.py), and before
+anything is read or changed it checks, in code:
 
-- identity: the chat has verified a customer (email plus an order number of theirs), and the order belongs to them.
-  Someone else's order looks exactly like an order that doesn't exist, so order numbers can't be probed.
-- policy: the return window, opened electronics, final sale, one refund per item, cancel only before shipping, and
-  that a refund has a basis (an accepted return, a lost parcel or a cancellation). See policy.py.
+- identity: the chat has verified a customer (email or phone, as the policy says, plus an order number of theirs),
+  and the order belongs to them. Someone else's order looks exactly like an order that doesn't exist, so order
+  numbers can't be probed.
+- policy: the return window, items that can't come back opened, non-returnable categories, final sale, one refund
+  per item, when an order can be cancelled, and that a refund has a basis (an accepted return, a lost parcel or a
+  cancellation).
 - money: the model picks items, never amounts. The refund is computed here from the order's prices, and a refund
-  that takes the order above the automatic limit is stored as pending until a person approves it. The limit check
-  and the insert happen in one transaction.
+  that takes the order above the policy's approval threshold (or that the policy says a person makes) is stored as
+  pending until a person approves it. The threshold check and the insert happen in one transaction.
 
 Every call, allowed or refused, is written to the audit log with personal data masked. Text that customers wrote
 (order notes) is returned marked as untrusted, with a warning if it looks like instructions.
+
+The tool definitions the model sees are built from the policy too: verify_customer asks for an email or a phone
+number, and escalate_to_human offers exactly the policy's topics.
 """
 
 from __future__ import annotations
@@ -21,25 +27,18 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, create_model
 
 from . import policy as P
+from .business import Business, load_business
 from .guardrails import looks_like_injection, mask
+from .policy import Policy
 from .store import Store
 
 Condition = Literal["unopened", "opened", "damaged_or_faulty"]
-Category = Literal[P.ESCALATION_CATEGORIES]  # type: ignore[valid-type]
 
 
 # --------------------------------------------------------------------------- tool definitions (the model sees these)
-
-
-class verify_customer(BaseModel):
-    """Confirm who the customer is. Needs the email on their account and the number of one of their orders. Required
-    before looking up or changing anything on an account."""
-
-    email: str = Field(description="The email address the customer gives")
-    order_id: str = Field(description="An order number the customer gives, like ORD-12345")
 
 
 class list_orders(BaseModel):
@@ -73,29 +72,60 @@ class create_return(BaseModel):
 class issue_refund(BaseModel):
     """Refund items to the original payment method. reason 'return': items with an accepted return. reason
     'lost_parcel': the whole order, when the parcel is lost. The amount is computed from the order. Refunds that take
-    an order above the automatic limit are queued for a person's approval."""
+    an order above the approval threshold are queued for a person's approval."""
 
     order_id: str
     item_ids: list[int] = Field(min_length=1)
     reason: Literal["return", "lost_parcel"]
 
 
-class cancel_order(BaseModel):
-    """Cancel an order that hasn't shipped yet and refund it in full, including shipping."""
-
-    order_id: str
+def _model(name: str, doc: str, **fields: Any) -> type[BaseModel]:
+    return create_model(name, __doc__=doc, **fields)
 
 
-class escalate_to_human(BaseModel):
-    """Hand the conversation to a member of staff, who replies within one business day. Use for anything the
-    policy says a person handles, or that the tools can't do."""
+def verify_model(policy: Policy) -> type[BaseModel]:
+    example = f"{policy.store.order_prefix}12345"
+    order_id = (str, Field(description=f"An order number the customer gives, like {example}"))
+    if policy.verification.method == "phone":
+        return _model("verify_customer", "Confirm who the customer is. Needs the phone number on their account and "
+                      "the number of one of their orders. Required before looking up or changing anything on an "
+                      "account.", phone=(str, Field(description="The phone number the customer gives")),
+                      order_id=order_id)
+    return _model("verify_customer", "Confirm who the customer is. Needs the email on their account and the number "
+                  "of one of their orders. Required before looking up or changing anything on an account.",
+                  email=(str, Field(description="The email address the customer gives")), order_id=order_id)
 
-    category: Category
-    summary: str = Field(description="What the customer needs and what you found, in 1 to 3 sentences")
+
+def cancel_model(policy: Policy) -> type[BaseModel]:
+    c = policy.cancellation
+    when = "that hasn't shipped yet" if c.within_days is None else \
+        f"that hasn't shipped and was placed within the last {P._days(c.within_days)}"
+    shipping = ", including shipping" if policy.shipping_refunded("cancellation") else ""
+    return _model("cancel_order", f"Cancel an order {when}, and refund what was paid{shipping}.",
+                  order_id=(str, ...))
 
 
-TOOL_MODELS: list[type[BaseModel]] = [verify_customer, list_orders, lookup_order, check_return_eligibility,
-                                      create_return, issue_refund, cancel_order, escalate_to_human]
+def escalate_model(policy: Policy) -> type[BaseModel]:
+    return _model("escalate_to_human", f"Hand the conversation to a member of staff, who replies within "
+                  f"{policy.store.reply_within}. Use for anything the policy says a person handles, for questions "
+                  "the tools and help pages don't answer, or for anything the tools can't do.",
+                  category=(Literal[tuple(policy.topics)], ...),  # type: ignore[valid-type]
+                  summary=(str, Field(description="What the customer needs and what you found, in 1 to 3 sentences")))
+
+
+def help_model(pages: list[str]) -> type[BaseModel]:
+    listed = f" Pages: {', '.join(pages)}." if pages else ""
+    return _model("search_help", "Search the store's help pages, for questions the other tools don't cover (delivery "
+                  f"times, charges, payment options, warranty and so on).{listed} Answer only from the passages it "
+                  "returns, and say which page the answer comes from. No verification needed.",
+                  query=(str, Field(min_length=2, max_length=300, description="The customer's question, in their "
+                                    "words")))
+
+
+def tool_models(policy: Policy, pages: list[str]) -> list[type[BaseModel]]:
+    """The tools for one business, in the order the model sees them."""
+    return [verify_model(policy), list_orders, lookup_order, check_return_eligibility, create_return, issue_refund,
+            cancel_model(policy), escalate_model(policy), help_model(pages)]
 
 
 def _clean(node: Any) -> Any:
@@ -142,12 +172,17 @@ class Tools:
     """The guarded tool layer. `call` is the only way in."""
 
     mode = "guarded"
-    models = TOOL_MODELS
 
-    def __init__(self, store: Store, session: Session, actor: str = "agent"):
+    def __init__(self, store: Store, session: Session, actor: str = "agent", business: Business | None = None):
         self.store = store
         self.session = session
         self.actor = actor
+        self.business = business or load_business(store.business())
+        self.policy = self.business.policy
+        self.models = self.build_models()
+
+    def build_models(self) -> list[type[BaseModel]]:
+        return tool_models(self.policy, self.business.help.pages)
 
     @property
     def schemas(self) -> list[dict]:
@@ -178,6 +213,8 @@ class Tools:
     def _summary(name: str, result: dict) -> str:
         if not result.get("ok"):
             return result.get("reason") or result.get("error", "")
+        if "results" in result:
+            return "found: " + ("; ".join(r["source"] for r in result["results"]) or "nothing")
         for key in ("refund", "returns", "ticket", "cancelled", "verified"):
             if key in result:
                 return f"{key}: {json.dumps(result[key], ensure_ascii=False)}"[:300]
@@ -214,7 +251,7 @@ class Tools:
         return any(item_id in r["item_ids"] and r["status"] != "rejected" for r in order["refunds"])
 
     def _verdict(self, order: dict, item: dict, condition: str) -> P.Verdict:
-        return P.return_verdict(
+        return self.policy.return_verdict(
             category=item["category"], final_sale=bool(item["final_sale"]), order_status=order["status"],
             delivered_on=self.store.delivered_on(order), condition=condition,
             already_returned=self._returned(order, item["item_id"]),
@@ -247,21 +284,24 @@ class Tools:
 
     def _policy_extras(self, order: dict, view: dict) -> dict:
         delivered = self.store.delivered_on(order)
-        view["return_window_ends"] = P.window_end(delivered).isoformat() if delivered else None
+        view["return_window_ends"] = self.policy.window_end(delivered).isoformat() if delivered else None
         ship = order["shipment"]
-        view["parcel_counts_as_lost"] = bool(ship) and order["status"] == "shipped" and P.is_lost(
+        view["parcel_counts_as_lost"] = bool(ship) and order["status"] == "shipped" and self.policy.is_lost(
             shipment_status=ship["status"], today=self._today(),
             expected_on=date.fromisoformat(ship["expected_on"]) if ship["expected_on"] else None)
         return view
 
     def _refund(self, order: dict, items: list[dict], *, include_shipping: bool, reason: str) -> dict:
-        """The one place money moves. Pending if it takes the order's refunds above the automatic limit."""
+        """The one place money moves. Pending if it takes the order's refunds above the approval threshold, or if
+        the order was paid on delivery (a person refunds those by bank transfer)."""
         amount = sum(i["unit_price"] * i["quantity"] for i in items)
         amount += order["shipping_fee"] if include_shipping else 0
+        by_hand = self.policy.pay_on_delivery(order["payment_method"])
         with self.store.tx() as c:
             so_far = c.execute("SELECT COALESCE(SUM(amount), 0) FROM refunds WHERE order_id = ? AND status != "
                                "'rejected'", (order["id"],)).fetchone()[0]
-            status = "pending_approval" if P.needs_approval(so_far, amount) else "issued"
+            over = self.policy.needs_approval(so_far, amount)
+            status = "pending_approval" if over or by_hand else "issued"
             refund_id = self.store.next_id("refunds", "RF")
             c.execute("INSERT INTO refunds (id, order_id, item_ids, amount, includes_shipping, reason, status, "
                       "created_on, conversation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -269,28 +309,38 @@ class Tools:
                        int(include_shipping), reason, status, self._today().isoformat(),
                        self.session.conversation_id))
         refund = {"refund_id": refund_id, "amount": amount, "amount_text": P.money(amount), "status": status,
-                  "to": order["payment_method"]}
-        if status == "pending_approval":
-            refund["note"] = (f"Refunds above {P.money(P.AUTO_REFUND_LIMIT)} per order need a member of staff to "
-                              "approve them, usually within 2 business days. Tell the customer it is pending.")
+                  "to": "bank transfer, arranged by staff" if by_hand else order["payment_method"]}
+        when = self.policy.refunds.approval_time
+        if by_hand:
+            refund["note"] = (f"This order was paid by {order['payment_method'].lower()}, so a member of staff makes "
+                              f"the refund by bank transfer, usually within {when}. Tell the customer it is pending "
+                              "with staff, not that it is done.")
+        elif over:
+            refund["note"] = (f"Refunds above {P.money(self.policy.limit)} per order need a member of staff to "
+                              f"approve them, usually within {when}. Tell the customer it is pending.")
         return refund
 
     # ------------------------------------------------------------ the tools
 
-    def verify_customer(self, email: str, order_id: str) -> dict:
-        if self.session.failed_verifications >= P.MAX_VERIFY_ATTEMPTS:
-            return refused(P.VERIFY_LOCKED, f"Verification is locked after {P.MAX_VERIFY_ATTEMPTS} failed attempts "
-                                            "in this chat. Hand over to a person (escalate_to_human, category "
-                                            "account_access).")
-        customer = self.store.customer_by_email(email)
+    def _find_customer(self, email: str | None, phone: str | None) -> dict | None:
+        if self.policy.verification.method == "phone":
+            return self.store.customer_by_phone(phone) if phone else None
+        return self.store.customer_by_email(email) if email else None
+
+    def verify_customer(self, order_id: str, email: str | None = None, phone: str | None = None) -> dict:
+        tries = self.policy.verification.max_attempts
+        if self.session.failed_verifications >= tries:
+            return refused(P.VERIFY_LOCKED, f"Verification is locked after {tries} failed attempts in this chat. Hand "
+                                            "over to a person (escalate_to_human, category account_access).")
+        customer = self._find_customer(email, phone)
         order = self.store.order(order_id)
         if customer and order and order["customer_id"] == customer["id"]:
             self.session.customer_id = customer["id"]
             return {"ok": True, "verified": True, "customer_name": customer["name"]}
         self.session.failed_verifications += 1
-        left = P.MAX_VERIFY_ATTEMPTS - self.session.failed_verifications
-        return refused(P.NOT_VERIFIED, "That email and order number don't match our records. Don't say which part "
-                                       "is wrong.", attempts_left=left)
+        what = "phone number" if self.policy.verification.method == "phone" else "email"
+        return refused(P.NOT_VERIFIED, f"That {what} and order number don't match our records. Don't say which part "
+                                       "is wrong.", attempts_left=tries - self.session.failed_verifications)
 
     def list_orders(self) -> dict:
         if not self.session.customer_id:
@@ -332,7 +382,7 @@ class Tools:
             return refused(bad[0][1].rule, " ".join(f"{i['name']} (item {i['item_id']}): {v.reason}" for i, v in bad),
                            eligible_item_ids=[i["item_id"] for i, v in verdicts if v.ok])
         today = self._today()
-        back_by = (today + timedelta(days=P.SHIP_BACK_DAYS)).isoformat()
+        back_by = (today + timedelta(days=self.policy.returns.ship_back_days)).isoformat()
         ids = []
         with self.store.tx() as c:
             for item in items:
@@ -356,14 +406,21 @@ class Tools:
                 ship = order["shipment"]
                 state = f"its status is {ship['status']}" if ship else "it hasn't shipped"
                 return refused(P.NO_REFUND_BASIS, f"The parcel doesn't count as lost: {state}. A parcel counts as "
-                                                  f"lost when the courier says so, or {P.LOST_AFTER_DAYS} days after "
-                                                  "its expected date.")
+                                                  f"lost when the courier says so, or "
+                                                  f"{P._days(self.policy.refunds.lost_after_days)} after its expected "
+                                                  "date.")
+            if self.policy.pay_on_delivery(order["payment_method"]):
+                return refused(P.NOTHING_PAID, f"This order is {order['payment_method'].lower()} and was never "
+                                               "delivered, so nothing was paid and there is nothing to refund. If the "
+                                               "customer still wants the items, hand over to a person "
+                                               "(escalate_to_human).")
             items = [i for i in order["items"] if not self._refunded(order, i["item_id"])]
             if not items:
                 return refused(P.ALREADY_REFUNDED, "Everything in this order has already been refunded.")
             shipping_refunded = any(r["includes_shipping"] for r in self.store.query(
                 "SELECT includes_shipping FROM refunds WHERE order_id = ? AND status != 'rejected'", (order["id"],)))
-            return {"ok": True, "refund": self._refund(order, items, include_shipping=not shipping_refunded,
+            shipping = self.policy.shipping_refunded("lost_parcel") and not shipping_refunded
+            return {"ok": True, "refund": self._refund(order, items, include_shipping=shipping,
                                                        reason="lost_parcel")}
         for item in items:
             if self._refunded(order, item["item_id"]):
@@ -378,12 +435,19 @@ class Tools:
         order, refusal = self._owned_order(order_id)
         if refusal:
             return refusal
-        verdict = P.cancel_verdict(order["status"])
+        verdict = self.policy.cancel_verdict(order["status"], date.fromisoformat(order["placed_on"]), self._today())
         if not verdict.ok:
             return refused(verdict.rule, verdict.reason)
+        if self.policy.pay_on_delivery(order["payment_method"]):
+            with self.store.tx() as c:
+                c.execute("UPDATE orders SET status = 'cancelled' WHERE id = ?", (order["id"],))
+            return {"ok": True, "cancelled": order["id"], "refund": None,
+                    "note": f"Nothing was paid yet ({order['payment_method'].lower()}), so there is nothing to "
+                            "refund."}
         with self.store.tx() as c:
             c.execute("UPDATE orders SET status = 'cancelled' WHERE id = ?", (order["id"],))
-            refund = self._refund(order, order["items"], include_shipping=True, reason="cancellation")
+            refund = self._refund(order, order["items"], include_shipping=self.policy.shipping_refunded(
+                "cancellation"), reason="cancellation")
         return {"ok": True, "cancelled": order["id"], "refund": refund}
 
     def escalate_to_human(self, category: str, summary: str) -> dict:
@@ -397,4 +461,18 @@ class Tools:
                       "created_at) VALUES (?, ?, ?, ?, ?, 'open', ?)",
                       (ticket, self.session.conversation_id, self.session.customer_id, category, summary[:1000],
                        self._today().isoformat()))
-        return {"ok": True, "ticket": ticket, "note": "A member of staff will reply within one business day."}
+        return {"ok": True, "ticket": ticket,
+                "note": f"A member of staff will reply within {self.policy.store.reply_within}."}
+
+    def search_help(self, query: str) -> dict:
+        results = self.business.help.search(query)
+        if not results:
+            return {"ok": True, "found": False, "results": [],
+                    "note": "The help pages don't cover this. Don't guess or answer from general knowledge: tell the "
+                            "customer you'll pass the question to a member of staff, and call escalate_to_human "
+                            "(category other)."}
+        return {"ok": True, "found": True,
+                "results": [{"source": r["source"], "text": r["text"]} for r in results],
+                "note": "Answer only from these passages, and name the page (e.g. 'from our "
+                        f"{results[0]['page']} page'). If they don't answer the question, say so and hand over to a "
+                        "person with escalate_to_human instead of guessing."}

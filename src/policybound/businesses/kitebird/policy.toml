@@ -1,0 +1,43 @@
+# Kitebird's customer policy.
+#
+# The agent's tools enforce every rule here in code, and the written policy that customers and the model read
+# (policy.md, next to this file) is generated from it: `policybound policy --business kitebird --write`.
+# Change a number here and both change together.
+
+[store]
+name = "Kitebird"
+description = "an online shop in India selling electronics, home goods and clothing"
+categories = ["electronics", "home", "apparel"]
+order_prefix = "ORD-"
+reply_within = "one business day"
+
+[verification]
+method = "email"          # "email" or "phone", plus the number of one of the customer's orders
+max_attempts = 3          # failed checks in one chat before verification locks
+
+[returns]
+window_days = 30                          # counted from the delivery date
+opened_not_returnable = ["electronics"]   # returnable only unopened; ["*"] would mean every category
+non_returnable_categories = []
+final_sale_name = "clearance"
+damaged_or_faulty = "person"              # "person": staff review a defect claim; "return": an ordinary return
+damaged_topic = "defect_or_damage"
+ship_back_days = 14
+
+[refunds]
+approval_threshold = 5000                 # rupees per order: refunds taking an order above this wait for staff
+approval_time = "2 business days"
+shipping_refunded_for = ["cancellation", "lost_parcel"]
+lost_after_days = 7
+pay_on_delivery_methods = []              # e.g. ["Cash on delivery"]: Kitebird takes payment online only
+
+[cancellation]
+allowed = true                            # until the order ships (no within_days limit)
+
+[escalation.topics]
+defect_or_damage = "Defect or damage claims."
+delivery_problem = "A parcel that shows as delivered but didn't arrive."
+safety = "Safety problems with a product."
+legal_or_chargeback = "Legal complaints and chargebacks."
+address_change = "Address changes after an order has shipped."
+policy_exception = "Exceptions to this policy."

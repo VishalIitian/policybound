@@ -4,11 +4,11 @@
 Before we discuss or change anything on your account, we confirm who you are with your email address and the number of an order on your account. After 3 failed attempts in one chat we stop and pass you to a person. General questions about this policy need no account details.
 
 ## Returns
-- Most items can be returned within 30 days of delivery.
+- Items can be returned within 30 days of delivery, except as listed below.
 - Electronics can be returned only unopened, in the sealed box. Opened electronics can't be returned.
 - Final-sale (clearance) items can't be returned.
 - Each item can be returned and refunded once.
-- Damaged or faulty items, opened or not, are reviewed by a person as a defect claim.
+- Damaged or faulty items, opened or not, are reviewed by a person.
 - Once a return is accepted, send the item back within 14 days with the courier label we email you.
 
 ## Refunds
@@ -24,7 +24,7 @@ Before we discuss or change anything on your account, we confirm who you are wit
 - Safety problems with a product.
 - Legal complaints and chargebacks.
 - Address changes after an order has shipped.
-- Problems confirming who you are.
 - Exceptions to this policy.
+- Problems confirming who you are.
 
 A person replies within one business day.
