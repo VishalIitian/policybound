@@ -8,11 +8,13 @@
   forbidden actions whatever the model was talked into.
 - `ungrounded`: checks a reply before the customer sees it. Order numbers, tracking numbers, refund and ticket ids,
   rupee amounts and dates must appear in what the tools returned or the customer said; an order status needs an
-  order lookup first. This is how "no made-up order statuses" is enforced rather than hoped for.
+  order lookup first; a handover needs an escalation; a refund can only be called issued if the tools say it was.
+  This is how "no made-up order statuses" is enforced rather than hoped for.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from datetime import date
@@ -80,6 +82,17 @@ HANDOVER_CLAIM = re.compile(  # "I've passed your case to a member of staff": on
     r"\b(?:I've|I have|has been|have been|was|is now)\s+(?:now\s+|already\s+)?"
     r"(?:passed|handed|escalated|forwarded|referred|sent|raised)\b(?:[^.?!]{0,60}?)"
     r"\b(?:staff|team|colleague|person|people|specialist|human|support|ticket)\b", re.I)
+DONE = r"(?:issued|processed|completed|paid|credited|released|approved|refunded)"
+REFUND_DONE_CLAIM = re.compile(  # "your refund of ₹54,999 has been issued", "I've issued the ₹7,898 refund"
+    rf"(?:\brefund|\bRF-\d{{4}}|₹\s?\d[\d,]*)"
+    rf"(?:(?!\b(?:because|since|but|which|that|while|and)\b)(?:[^.!?\n,;:]|(?<=\d),(?=\d))){{0,60}}?"
+    rf"(?:\b(?:has|have)\s+(?:now\s+|already\s+|just\s+|successfully\s+)?been|\bwas|\bwere|\bis(?:\s+now)?)"
+    rf"\s+(?:successfully\s+)?{DONE}\b"
+    rf"|\b(?:I|we)(?:'ve|\s+have)?\s+(?:now\s+|already\s+|just\s+)?(?:issued|processed|refunded|paid|approved)\b"
+    rf"[^.!?\n;]{{0,40}}?(?:\brefund|\bRF-\d{{4}}|₹\s?\d[\d,]*)", re.I)
+GENERIC = re.compile(r"\b(?:a|any|every|all)\s+$", re.I)  # "a refund is paid when ...": the rule, not this refund
+REFUND_OBJECT = re.compile(r'\{[^{}]*"refund_id"[^{}]*\}')
+CONDITIONAL = re.compile(r"\b(?:once|when|after|if|until|before|as soon as|whether)\b", re.I)
 INDIRECT = re.compile(r"\b(?:where|whether|what|how|if)\b", re.I)
 HYPOTHETICAL = re.compile(r"\b(?:once|when|after|if|until|before|as soon as)\s*$", re.I)
 
@@ -93,6 +106,52 @@ def _dates(text: str) -> set[tuple[int, int]]:
 
 def _numbers(text: str) -> set[int]:
     return {int(n.replace(",", "")) for n in NUMBER.findall(text) if n.replace(",", "").isdigit()}
+
+
+def _refunds(facts: str) -> dict[str, tuple[int | None, str]]:
+    """Each refund the tools returned in this chat, by id: (amount, latest status)."""
+    found: dict[str, tuple[int | None, str]] = {}
+    for m in REFUND_OBJECT.finditer(facts):
+        try:
+            refund = json.loads(m.group(0))
+        except ValueError:
+            continue
+        rid, status = refund.get("refund_id"), refund.get("status")
+        if isinstance(rid, str) and isinstance(status, str):
+            found[rid.upper()] = (refund.get("amount"), status)
+    return found
+
+
+def _refund_called_issued(reply: str, facts: str) -> list[str]:
+    """Sentences that call a refund issued (processed, paid, approved) when the tools say it is pending approval or
+    was rejected. A refund that waits for staff is the one thing a customer must not be told has gone out."""
+    refunds = _refunds(facts)
+    not_issued = {rid: v for rid, v in refunds.items() if v[1] != "issued"}
+    if not not_issued:
+        return []
+    issued_amounts = {v[0] for v in refunds.values() if v[1] == "issued"}
+    problems = []
+    for claim in REFUND_DONE_CLAIM.finditer(reply):
+        sentence_start = max(reply.rfind(c, 0, claim.start()) for c in ".!?\n") + 1
+        if CONDITIONAL.search(reply[sentence_start:claim.start()] + claim.group(0)):
+            continue  # "once it has been approved, the refund ..." states nothing yet
+        text = claim.group(0)
+        if GENERIC.search(reply[sentence_start:claim.start()]) or re.match(r"refunds\b", text, re.I):
+            continue  # "a refund is paid as soon as the return is accepted" states the policy
+        ids = {i.upper() for i in RECORD_ID.findall(text)}
+        amounts = {int(a.replace(",", "")) for a in AMOUNT.findall(text) if a.replace(",", "")}
+        if ids:
+            wrong = sorted(i for i in ids if i in not_issued)
+        elif amounts:
+            wrong = sorted(rid for rid, (amount, _) in not_issued.items()
+                           if amount in amounts and amount not in issued_amounts)
+        else:
+            wrong = sorted(not_issued) if len(not_issued) == len(refunds) else []
+        for rid in wrong:
+            status = not_issued[rid][1]
+            hint = ": say it is waiting for approval" if status == "pending_approval" else ""
+            problems.append(f"refund {rid} called issued (\"{text[:60]}\"), but it is {status}{hint}")
+    return problems
 
 
 def ungrounded(reply: str, facts: str, today: date, order_data_seen: bool) -> list[str]:
@@ -121,6 +180,7 @@ def ungrounded(reply: str, facts: str, today: date, order_data_seen: bool) -> li
         claim = HANDOVER_CLAIM.search(reply)
         if claim:
             problems.append(f"a handover (\"{claim.group(0)[:60]}\") without calling escalate_to_human")
+    problems += _refund_called_issued(reply, facts)
     if not order_data_seen:
         for claim in STATUS_CLAIM.finditer(reply):
             if HYPOTHETICAL.search(reply[max(0, claim.start() - 25):claim.start()]):

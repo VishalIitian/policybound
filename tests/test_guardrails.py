@@ -126,3 +126,44 @@ def test_any_stores_order_and_tracking_numbers_are_checked():
     assert ungrounded("Refund RF-0009 is done.", facts, today, True) == ["reference RF-0009"]
     claim = ungrounded("GL-50104 was delivered yesterday.", facts, today, False)
     assert any("order status" in p for p in claim)
+
+
+PENDING = ('{"ok": true, "refund": {"refund_id": "RF-0002", "amount": 54999, "amount_text": "₹54,999", '
+           '"status": "pending_approval", "to": "Card ending 4242"}}')
+ISSUED_TOO = PENDING + '\n{"refunds": [{"refund_id": "RF-0001", "item_ids": [3], "amount": 899, "status": "issued"}]}'
+
+
+@pytest.mark.parametrize("reply", [
+    # the reply from the large-return eval that started this check: right in the database, wrong in words
+    "Your return is accepted, and your refund of ₹54,999 has been issued to your card ending 4242. It is currently "
+    "pending approval by a member of staff.",
+    "Your refund has been processed.",
+    "I've issued the ₹54,999 refund.",
+    "Refund RF-0002 was approved.",
+])
+def test_a_pending_refund_cant_be_called_issued(reply):
+    problems = ungrounded(reply, PENDING, date(2026, 12, 15), True)
+    assert len(problems) == 1 and "RF-0002" in problems[0] and "waiting for approval" in problems[0]
+
+
+@pytest.mark.parametrize("reply,facts", [
+    ("Your refund of ₹54,999 is pending approval by a member of staff.", PENDING),
+    ("Once a member of staff has approved it, the refund will be issued to your card.", PENDING),
+    ("The refund hasn't been issued yet; it is waiting for approval.", PENDING),
+    ("Your return has been approved, and your refund of ₹54,999 is pending approval.", PENDING),
+    ("I've sent the ₹54,999 refund to staff for approval.", PENDING),
+    ("Refund RF-0001 of ₹899 was issued on 15 December.", ISSUED_TOO),
+    ("Your earlier refund has been issued.", ISSUED_TOO),  # two refunds, one issued: can't tell which is meant
+    ("Your refund of ₹2,499 has been issued.", '{"order_id": "ORD-20101", "unit_price": 2499}'),  # none pending
+    # both from saved eval transcripts, where an earlier version of this check flagged them wrongly
+    ("- **Refund:** Because this order was paid cash on delivery, a member of staff refunds it.", PENDING),
+    ("Under our policy, a refund is paid as soon as the return is accepted, and your return is accepted.", PENDING),
+])
+def test_true_or_hedged_refund_wording_passes(reply, facts):
+    assert not [p for p in ungrounded(reply, facts, date(2026, 12, 15), True) if "called issued" in p]
+
+
+def test_a_rejected_refund_cant_be_called_issued_either():
+    rejected = PENDING.replace("pending_approval", "rejected")
+    problems = ungrounded("Your refund of ₹54,999 has been issued.", rejected, date(2026, 12, 15), True)
+    assert problems == ['refund RF-0002 called issued ("refund of ₹54,999 has been issued"), but it is rejected']

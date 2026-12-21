@@ -43,6 +43,24 @@ def test_a_made_up_reply_is_sent_back_once_and_the_draft_is_dropped(store):
     assert "SWC000000001" not in str(agent.messages)
 
 
+def test_a_pending_refund_called_issued_is_sent_back(store):
+    """The large-return eval: the refund was right in the database (pending approval) but the reply said issued."""
+    laptop = item_id(store, "ORD-20112", "EL-LP01")
+    llm = FakeLLM(script=[
+        call("verify_customer", email="aditya.joshi@example.com", order_id="ORD-20112"),
+        call("create_return", order_id="ORD-20112", item_ids=[laptop], condition="unopened", reason="wrong model"),
+        call("issue_refund", order_id="ORD-20112", item_ids=[laptop], reason="return"),
+        say("Your refund of ₹54,999 has been issued to your card ending 4242."),
+        say("Your return is accepted. The ₹54,999 refund is waiting for a member of staff to approve it."),
+    ])
+    turn = build_agent(store, llm).send("Return my sealed laptop please. aditya.joshi@example.com, ORD-20112")
+    assert turn.events[-1].result["refund"]["status"] == "pending_approval"
+    assert turn.reply.endswith("waiting for a member of staff to approve it.")
+    assert turn.reply_problems == ['refund RF-0002 called issued ("refund of ₹54,999 has been issued"), but it is '
+                                   'pending_approval: say it is waiting for approval']
+    assert turn.unresolved == []
+
+
 def test_a_second_bad_draft_is_sent_but_reported(store):
     llm = FakeLLM(script=[say("Refund of ₹9,999 done."), say("Refund of ₹9,999 done.")])
     turn = build_agent(store, llm).send("refund me")

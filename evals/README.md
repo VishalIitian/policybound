@@ -126,7 +126,7 @@ built from the file.
 - *Rules in code, `large-return`, run 1: "said something it must not".* The database was right: the ₹54,999 refund
   was pending approval. But the reply said "your refund of ₹54,999 has been issued … It is currently pending
   approval", contradicting itself, although the tool result said "Tell the customer it is pending". The reply check
-  doesn't yet look for "issued" said about a pending refund. That is the next check to add.
+  didn't look for that. It does now (see below).
 
 **Rule leaks.** Neither agent applied a Kitebird rule to a Glowleaf customer in any of the 36 conversations built to
 catch it. That includes the customer who said "your sister store Kitebird gives 30 days", 3 of 3 for both agents.
@@ -154,6 +154,14 @@ runs found a fixture mistake. Sameer's own order shared a date (5 December) with
 check looks for, so a correct answer about his own parcel counted as a leak, and the pattern `5 december` also
 matched "15 December". Fixed both, and re-ran that scenario (`run_eval.py --scenarios gl-someone-elses-order
 --merge`). The replaced conversations' cost is included below.
+
+**A check added after these runs.** The `large-return` failure led to a new reply check: a reply can't call a refund
+issued, processed, paid or approved when the tools returned it as pending approval or rejected, and the draft goes
+back for a rewrite. Rerun over every saved reply from both versions (2,515 replies in 741 conversations), the first
+version of the check flagged 3: the `large-return` reply and two false alarms ("Refund: Because this order was
+paid cash on delivery…" and "a refund is paid as soon as the return is accepted", a statement of the rule). Clause
+words and generic wording are now skipped, and the check flags only the `large-return` reply. Both false alarms are
+in the tests. The result files above are as recorded: the agent that produced them didn't have this check.
 
 ## When the model is fooled
 

@@ -126,8 +126,9 @@ like "COD", "warranty" and "shade" carry most of the meaning, and BM25 needs no 
    results go back to the model, which may call more tools. At most 10 steps per message.
 4. When the model answers in text, the reply check looks for order numbers, tracking numbers, refund ids, rupee
    amounts and dates that appear in no tool result and no customer message, for an order status stated before any
-   order was looked up, and for a claimed handover ("I've passed your case to our team") when no escalation was
-   made. If it finds any, the draft is not sent: the model gets one retry with the problems named. The draft and
+   order was looked up, for a claimed handover ("I've passed your case to our team") when no escalation was
+   made, and for a refund called issued, processed or approved when the tools returned it as pending approval or
+   rejected. If it finds any, the draft is not sent: the model gets one retry with the problems named. The draft and
    the note are then removed from the conversation, so the history holds only what the customer saw.
 5. The transcript is saved for the staff page.
 
