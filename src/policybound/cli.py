@@ -61,12 +61,19 @@ def cmd_serve(args: argparse.Namespace) -> None:
     import uvicorn
 
     from .guardrails import install_log_masking
+    from .public import PublicConfig
     from .server import create_app
 
-    app = create_app(open_store(args.db, args.biz), cache=not args.no_cache, business=args.biz)
+    try:
+        app = create_app(open_store(args.db, args.biz), cache=not args.no_cache, business=args.biz,
+                         public=PublicConfig.from_env() if args.public else None)
+    except ValueError as e:
+        sys.exit(str(e))
     logging.basicConfig(level=logging.INFO)
     install_log_masking()
-    uvicorn.run(app, host=args.host, port=args.port)
+    # behind a proxy the visitor's address is in X-Forwarded-For; trusted only then, or anyone could fake one
+    uvicorn.run(app, host=args.host, port=args.port, proxy_headers=args.behind_proxy,
+                forwarded_allow_ips="*" if args.behind_proxy else None)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -87,7 +94,12 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("serve", help="web chat at / and the staff page at /admin")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--public", action="store_true", help="limits for a demo on the internet: daily spend cap, rate "
+                   "limit, staff key required, no baseline mode")
+    p.add_argument("--behind-proxy", action="store_true", help="trust X-Forwarded-For; only when nothing but your "
+                   "own proxy can reach this port")
     p.add_argument("--no-cache", action="store_true")
+    sub.add_parser("mcp", help="run the MCP server over stdio, for one customer chat")
     sub.add_parser("approvals", help="refunds waiting for a person")
     for name in ("approve", "reject"):
         p = sub.add_parser(name, help=f"{name} a refund in the queue")
@@ -125,6 +137,10 @@ def main(argv: list[str] | None = None) -> None:
         cmd_chat(args)
     elif args.command == "serve":
         cmd_serve(args)
+    elif args.command == "mcp":
+        from .mcp_server import run
+
+        run(open_store(args.db, args.biz), args.biz)
     elif args.command == "approvals":
         for r in open_store(args.db, args.biz).pending_approvals():
             print(f"{r['id']}  {r['order_id']}  {P.money(r['amount']):>10}  {r['reason']:<12}  {r['customer_name']}")

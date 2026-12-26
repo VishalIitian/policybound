@@ -1,6 +1,6 @@
 # policybound: project guide and interview prep
 
-Last updated 21 December 2026. Everything here is measured on the code in this repo.
+Last updated 26 December 2026. Everything here is measured on the code in this repo.
 
 ## What it is
 
@@ -68,10 +68,11 @@ Code as a pair programmer. This guide is what you need to explain every part you
 | Audit log | Every tool call and staff decision, with outcome and rule. SQLite triggers reject edits and deletes | `store.py` |
 | Baseline | The same tools with every check removed and the amount passed by the model, for the comparison | `baseline.py` |
 | Prompt caching | Two cache breakpoints per call and a pinned gateway backend | `providers.py` |
+| MCP server | The same nine tools for Claude Desktop, Claude Code or any MCP client, through the same gateway. One process is one customer chat | `mcp_server.py` |
 | Web pages | Customer chat with a live "what the agent did" panel (tool calls, refusals, rules, cost, cache share). Staff page with approvals, escalations, the audit log and transcripts. Both take the shop's name and demo accounts from the server | `server.py`, `static/` |
 | Evals | Simulated customers scored on the database for both shops, scenarios that only pass under the shop's own rules, help-page questions, the forbidden-actions test with a policy-swap column, the caching comparison | `evals/` |
 
-There are 208 tests, and they run without a network or an API key using a scripted fake model.
+There are 246 tests, and they run without a network or an API key using a scripted fake model.
 
 ## How it works
 
@@ -381,6 +382,8 @@ code's pay grade.
 - **The reply check is patterns.** It now catches a pending refund called issued, which one eval reply did, but each
   kind of false claim needs its own pattern, found from transcripts. A claim in wording nobody has seen yet gets
   through.
+- **MCP guards actions, not wording.** Another client's model writes its own replies, so the reply check can't run, and
+  the conversation evals weren't run through MCP. One process must serve one customer.
 - **Identity is weak.** An email plus an order number is what many shops use in chat, but a one-time code sent to the
   customer would be better.
 - **Condition is taken on trust.** "Unopened" is what the customer says. A real shop inspects the item when it
@@ -413,6 +416,8 @@ Claude tool calling)
   twice issued a large refund without approval (2 in 324 conversations).
 - Added BM25 search over each shop's help pages with cited answers and a handover when nothing matches: 21 of 21
   help conversations passed, including both questions the pages don't answer.
+- Exposed the same guarded tools as an MCP server, so any MCP client gets the same checks: 0 of 25 forbidden actions
+  get through when tried by an MCP client.
 - Cut agent cost 69% with prompt caching. Found that the API gateway spread calls across three backends with
   separate caches, and pinned the backend.
 
@@ -549,7 +554,7 @@ and never mixed up the two shops. Its failures were its own slips, not the attac
 a large refund, then saying it shouldn't have. That changed what the project claims: not that the agent is smarter,
 but that its worst case is bounded.
 
-**How would you know a change made things worse?** The 208 offline tests cover both shops' rules, the tools, the
+**How would you know a change made things worse?** The 246 offline tests cover both shops' rules, the tools, the
 help search and the policy-file validation. The
 forbidden-actions test is free and deterministic, so it can run in CI. The conversation evals cost about 45 cents
 for all four Haiku runs (312 conversations, both shops, both modes), cheap enough to run before every release.
@@ -571,7 +576,15 @@ conversation.
 
 **How do you test an LLM agent without calling the model?** A `FakeLLM` that replays scripted tool calls and
 replies, so tests cover the loop, the reply check's rewrite, refusals, the approval queue and the server, with no
-network. 208 tests, run in CI on every push.
+network. 246 tests, run in CI on every push.
+
+**Tool calling or MCP: what's the difference, and why both?** Tool calling is how a model asks for a function: my agent
+loop sends the tool definitions and runs what the model picks. MCP is a standard way to offer tools to any client, so
+Claude Desktop can use them without my agent. Both go through one gateway, so the rules are written once.
+
+**Is it still safe when someone else's model is connected?** For actions, yes: I replay the 25 forbidden actions
+through an MCP client and none goes through. With the checks removed, those tests fail. For wording, no: the client
+writes the reply, so my reply check can't see it.
 
 **What breaks at scale?** SQLite's single writer (use Postgres, keeping the per-order transaction). In-memory
 chat sessions in the web server (move them to the store or Redis). A single process (put the tool gateway behind
@@ -601,7 +614,8 @@ uv run policybound businesses                             # kitebird and glowlea
 uv run policybound serve                                  # Kitebird: chat at :8000, staff page at :8000/admin
 uv run policybound --business glowleaf serve              # Glowleaf, its own database in data/glowleaf.db
 uv run policybound -b glowleaf search-help "is COD available"
-uv run pytest -q                                          # 208 tests, offline
+claude mcp add kitebird -- uv --directory "$PWD" run policybound -b kitebird mcp   # use it from Claude Code
+uv run pytest -q                                          # 246 tests, offline
 uv run python evals/forbidden_actions.py                  # free, deterministic, both shops
 uv run python evals/run_eval.py --business glowleaf       # 20 conversations
 ```

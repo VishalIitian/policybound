@@ -17,6 +17,7 @@
   button { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 6px 12px; cursor: pointer; }
   button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
   main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; padding: 16px 20px; height: calc(100vh - 58px); }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; height: auto; } #chat { height: 70vh; } }
   #chat { display: flex; flex-direction: column; background: #fff; border: 1px solid var(--line); border-radius: 10px; min-height: 0; }
   #log { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
   .msg { max-width: 75%; padding: 9px 13px; border-radius: 12px; white-space: pre-wrap; }
@@ -44,7 +45,7 @@
 <body>
 <header>
   <h1 id="title">Support</h1>
-  <label class="muted">Mode
+  <label class="muted" id="modeLabel">Mode
     <select id="mode">
       <option value="guarded">guarded (rules in code)</option>
       <option value="prompt_only">prompt only (baseline)</option>
@@ -56,7 +57,7 @@
 </header>
 <main>
   <section id="chat">
-    <div id="log"><div class="note">Ask about an order, a return, a refund, or delivery, payments and the like. This is a demo store with made-up data.</div></div>
+    <div id="log"><div class="note">Ask about an order, a return, a refund, or delivery, payments and the like. This is a demo store with made-up data: use a demo customer, not your own details.</div></div>
     <form id="form">
       <textarea id="text" placeholder="Type a message… (Enter to send)" autofocus></textarea>
       <button class="primary" id="send">Send</button>
@@ -152,6 +153,7 @@ fetch("/api/business").then((r) => r.json()).then((b) => {
   verifyWith = b.verify_with === "phone" ? "phone number" : "email";
   $("title").textContent = b.name + " support";
   document.title = b.name + " support";
+  $("modeLabel").hidden = b.modes.length < 2;
 }).then(() => fetch("/api/demo-accounts")).then((r) => r.json()).then((list) => list.forEach((a) => {
   const d = el("div", "demo");
   d.append(el("code", null, a.contact + " · " + a.order_id)); d.append(el("div", "muted", a.what));

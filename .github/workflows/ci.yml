@@ -14,3 +14,22 @@ jobs:
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run pytest -q
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t policybound .
+      - name: Start it the way the server does and wait for it to answer
+        run: |
+          docker run -d --name demo --read-only --tmpfs /tmp --cap-drop ALL -p 8000:8000 \
+            -e POLICYBOUND_ADMIN_KEY=ci-only-not-a-real-key policybound
+          for i in $(seq 20); do curl -fs localhost:8000/api/business && break; sleep 1; done
+          curl -fs localhost:8000/api/business | grep -q Kitebird
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8000/api/admin/approvals)" = 401
+      - name: Check the compose file and the Caddyfile
+        run: |
+          printf 'SITE_ADDRESS=demo.example.com\n' > deploy/.env
+          docker compose -f deploy/compose.yml config -q
+          docker run --rm -e SITE_ADDRESS=demo.example.com -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2 caddy validate --config /etc/caddy/Caddyfile

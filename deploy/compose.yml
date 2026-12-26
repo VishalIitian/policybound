@@ -1,0 +1,35 @@
+# The public demo: policybound behind Caddy, which gets and renews the HTTPS certificate.
+name: policybound
+services:
+  app:
+    build: ..
+    # The app has no published port: only Caddy can reach it, which is what makes --behind-proxy safe.
+    command: ["policybound", "serve", "--public", "--behind-proxy", "--host", "0.0.0.0", "--port", "8000"]
+    env_file: .env
+    volumes: ["app_data:/data"]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: &logging
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  caddy:
+    image: caddy:2
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in deploy/.env}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [app]
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  app_data:
+  caddy_data:
+  caddy_config:

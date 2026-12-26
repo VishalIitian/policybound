@@ -39,7 +39,9 @@ flowchart LR
 | `guardrails.py` | Masking personal data, spotting prompt injection, checking replies against tool results. |
 | `providers.py` | FastRouter through the openai SDK, with prompt caching and a pinned backend; a fake model for tests. |
 | `server.py`, `static/` | The web chat and the staff page (approvals, escalations, audit log). |
-| `cli.py` | `businesses`, `seed`, `chat`, `serve`, `approvals`, `approve`, `reject`, `escalations`, `audit`, `policy`, `search-help`, all with `--business`. Each business has its own database (`data/<name>.db`), and a database seeded for one business refuses to open as another. |
+| `mcp_server.py` | The same nine tools over MCP (stdio), through the same gateway. |
+| `public.py` | Limits for a demo on the internet (`serve --public`): a daily spend cap checked before every model call, and a per-visitor rate limit. See [DEPLOY.md](DEPLOY.md). |
+| `cli.py` | `businesses`, `seed`, `chat`, `serve`, `mcp`, `approvals`, `approve`, `reject`, `escalations`, `audit`, `policy`, `search-help`, all with `--business`. Each business has its own database (`data/<name>.db`), and a database seeded for one business refuses to open as another. |
 
 ## A business is a folder
 
@@ -166,6 +168,19 @@ Three decisions matter most:
 - **A refusal is information, not an error.** It carries the rule and a plain reason, so the model can explain it,
   and it is counted in the audit log and the evals ("tool calls refused by the policy layer" shows how often the
   model tried something it shouldn't).
+
+## The MCP server
+
+`policybound mcp` offers the same tools to any MCP client over stdio. It holds no rules of its own: the tool
+definitions come from `Tools.schemas` and every call goes to `Tools.call`, with the actor `mcp` in the audit log. The
+server's instructions are the agent's system prompt. A policy refusal is a normal result, and only a malformed call is
+marked as an error.
+
+- **One process is one customer chat.** The session (who is verified, failed attempts) lives as long as the process.
+  There is no reset tool, because the model could call it to clear a lock.
+- **Approvals are not a tool.** They stay on the staff page and the command line.
+- **No reply check.** The client's model writes the reply, so the server never sees it. Actions are guarded; wording
+  isn't. The eval numbers are for the chat agent, not for other clients.
 
 ## The baseline: policy only in the prompt
 

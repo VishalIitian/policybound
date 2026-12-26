@@ -134,6 +134,7 @@ rare cases:
 | Guardrails | Prompt-injection flagging, labelled customer-written text, personal data masked in logs and the audit log, the reply check | `guardrails.py` |
 | Baseline | The same tools with every check removed, for the comparison | `baseline.py` |
 | Model client | FastRouter (OpenAI-compatible) with prompt caching and a pinned backend. A fake model for tests | `providers.py` |
+| MCP server | The same 9 tools for Claude Desktop, Claude Code or any MCP client, through the same gateway, so the checks, approval queue and audit log apply whatever model is connected | `mcp_server.py` |
 | Web + CLI | The chat page shows each tool call and refusal. The staff page has approvals, escalations, the audit log and transcripts | `server.py`, `static/`, `cli.py` |
 | Evals | Simulated customers for both shops, end-state scoring, rule-leak and help-page scenarios, the forbidden-actions test with a policy-swap column, the caching comparison | `evals/` |
 
@@ -164,7 +165,7 @@ uv run policybound approvals                # refunds waiting for a person
 uv run policybound approve RF-0002 --note "checked"   # or reject
 uv run policybound escalations
 uv run policybound audit --limit 20
-uv run pytest -q                            # 208 tests, no network or key needed
+uv run pytest -q                            # 246 tests, no network or key needed
 ```
 
 `--business` (or `-b`, or `POLICYBOUND_BUSINESS`) takes a bundled shop's name or the path to a shop's folder. The
@@ -181,7 +182,22 @@ order, an order placed today to cancel.
 | `POLICYBOUND_BUSINESS` | `kitebird` | a bundled shop's name or a shop folder's path |
 | `POLICYBOUND_DB` | `data/<business>.db` | |
 
-The server listens on 127.0.0.1. Set `POLICYBOUND_ADMIN_KEY` and put it behind HTTPS before exposing it.
+The server listens on 127.0.0.1. To share a demo on the internet, use `serve --public` (daily spend cap, rate limit,
+staff key required) behind HTTPS: [docs/DEPLOY.md](docs/DEPLOY.md) does it with Docker on AWS.
+
+## Use it from an MCP client
+
+```bash
+claude mcp add kitebird -- uv --directory /path/to/policybound run policybound -b kitebird mcp
+```
+
+The client brings the model, so no API key is needed. The rules hold because they sit in the tools, not in the agent:
+all 25 forbidden actions are also tried through an MCP client, and none goes through
+([tests/test_mcp.py](tests/test_mcp.py)). Approving a refund is not a tool; a person does it. Two things to know:
+
+- **One server process is one customer chat.** Who is verified lasts until the process ends. If a client keeps one
+  process for several chats, restart it between customers.
+- **The reply check doesn't run.** The client writes the reply, so only the actions are guarded, not the wording.
 
 ## Layout
 
@@ -201,7 +217,9 @@ src/policybound/
   guardrails.py  masking, injection flagging, the reply check
   providers.py   FastRouter client with caching; FakeLLM for tests
   server.py      FastAPI: chat and staff APIs
+  public.py      limits for a public demo: daily spend cap, rate limit
   static/        chat.html, admin.html
+  mcp_server.py  the same tools over MCP (stdio)
   cli.py         the policybound command
 evals/
   scenarios/           kitebird.toml (32) and glowleaf.toml (20): customer scenarios with expected end states
