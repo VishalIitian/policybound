@@ -138,8 +138,7 @@ rare cases:
 | Web + CLI | The chat page shows each tool call and refusal. The staff page has approvals, escalations, the audit log and transcripts | `server.py`, `static/`, `cli.py` |
 | Evals | Simulated customers for both shops, end-state scoring, rule-leak and help-page scenarios, the forbidden-actions test with a policy-swap column, the caching comparison | `evals/` |
 
-How the pieces fit and why: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Everything in one place (what it is, the
-comparison, every eval, design decisions, resume bullets and interview questions): [docs/GUIDE.md](docs/GUIDE.md).
+How the pieces fit and why: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Setup
 
