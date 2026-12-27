@@ -134,6 +134,21 @@ like "COD", "warranty" and "shade" carry most of the meaning, and BM25 needs no 
    the note are then removed from the conversation, so the history holds only what the customer saw.
 5. The transcript is saved for the staff page.
 
+### The same steps in LangGraph
+
+`graph.py` runs these steps as a LangGraph `StateGraph` instead of a Python loop: `receive`, `model`, `tools` and
+`check` are nodes, and the choices ("did it ask for tools?", "does the draft state something no tool returned?") are
+conditional edges. The checkpointer keeps each conversation under its own thread id. Choose it with
+`--engine langgraph`.
+
+What the graph is not trusted with is the interesting part. Who the customer is lives in the tool gateway's session,
+not in the graph's state, so writing "verified" into the state gets nobody in (there is a test that tries). All 25
+forbidden actions are replayed through the graph too. On the evals the two engines did the same: 156 of 156
+conversations right with LangGraph, 155 of 156 with the loop, which is within the noise, no rule broken by either, and
+the same cost. The loop stays the default because it needs no extra packages; the graph is worth it once a conversation
+has to pause for days (for an approval, say) and carry on from a saved checkpoint. The checkpointer used here is in
+memory, so it does not do that yet.
+
 ## Where the rules live
 
 The written policy is for people and for the model. The checks in `tools.py` are what actually stop a forbidden
@@ -224,6 +239,13 @@ Refunds above the limit, and refunds the policy says staff make (cash on deliver
 approves or rejects each one on `/admin` or with `policybound approve RF-0003`. The decision is recorded with their
 name and note and written to the audit log. Escalations are tickets with a category and the agent's summary, linked
 to the transcript.
+
+## Monitoring
+
+Each model call is recorded in `metrics.db`, beside the store: when, how long, tokens, tokens read from cache, cost,
+and the kind of error if it failed. Refused tool calls are counted by rule. The staff page shows the last week: calls,
+failures, the median and 95th-percentile time, spend, and a row per day. `/metrics` gives the same totals in
+Prometheus format. Both need the staff key. No message text, names or order numbers are stored.
 
 ## Limits
 

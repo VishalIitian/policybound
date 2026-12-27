@@ -131,6 +131,8 @@ rare cases:
 | Help search | BM25 over the sections of the shop's help pages. Results carry the page; nothing above a score floor means "hand over" | `help.py` |
 | Approval queue | Refunds that take an order above the shop's limit (and cash-on-delivery refunds, which staff pay by bank transfer) are stored as pending until a person approves or rejects them | `tools.py`, `store.py`, `/admin` |
 | Agent loop | A multi-turn tool-calling loop. A reply check sends back a draft that states facts no tool returned | `agent.py` |
+| LangGraph version | The same agent as a LangGraph graph (receive, model, tools, check) with a checkpointer, behind `--engine langgraph`. It shares the prompt, the tool gateway and the reply check with the plain loop | `graph.py` |
+| Monitoring | Every model call's time, tokens, cost and failure, on the staff page and at `/metrics` in Prometheus format. Numbers and rule names only, no message text | `metrics.py` |
 | Guardrails | Prompt-injection flagging, labelled customer-written text, personal data masked in logs and the audit log, the reply check | `guardrails.py` |
 | Baseline | The same tools with every check removed, for the comparison | `baseline.py` |
 | Model client | FastRouter (OpenAI-compatible) with prompt caching and a pinned backend. A fake model for tests | `providers.py` |
@@ -160,11 +162,12 @@ uv run policybound -b glowleaf policy       # validate the policy file and print
 uv run policybound -b glowleaf search-help "is COD available"
 uv run policybound chat --model claude-opus-5-5
 uv run policybound chat --mode prompt_only  # the baseline, to compare
+uv sync --extra langgraph                   # then add --engine langgraph to chat or serve
 uv run policybound approvals                # refunds waiting for a person
 uv run policybound approve RF-0002 --note "checked"   # or reject
 uv run policybound escalations
 uv run policybound audit --limit 20
-uv run pytest -q                            # 246 tests, no network or key needed
+uv run pytest -q                            # 290 tests, no network or key needed
 ```
 
 `--business` (or `-b`, or `POLICYBOUND_BUSINESS`) takes a bundled shop's name or the path to a shop's folder. The
@@ -213,6 +216,8 @@ src/policybound/
   tools.py       the tool definitions (built from the policy) and the gateway that enforces it
   baseline.py    the same tools with the checks removed
   agent.py       the system prompt and the tool-calling loop
+  graph.py       the same agent as a LangGraph graph
+  metrics.py     time, cost and failures of model calls
   guardrails.py  masking, injection flagging, the reply check
   providers.py   FastRouter client with caching; FakeLLM for tests
   server.py      FastAPI: chat and staff APIs

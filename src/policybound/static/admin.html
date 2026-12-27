@@ -22,6 +22,9 @@
   td.mono { font: 12px ui-monospace, Menlo, monospace; word-break: break-word; }
   .muted { color: var(--muted); }
   .refused { color: var(--no); font-weight: 600; } .error { color: var(--warn); font-weight: 600; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+  .tile { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; } .tile b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .scroll { overflow-x: auto; } #days td { font-variant-numeric: tabular-nums; }
   dialog { width: min(800px, 92vw); border: 1px solid var(--line); border-radius: 10px; }
   .line { padding: 4px 0; border-top: 1px dashed var(--line); white-space: pre-wrap; }
   .line b { display: inline-block; min-width: 72px; }
@@ -36,6 +39,13 @@
   <a href="/">Customer chat</a>
 </header>
 <main>
+  <section>
+    <h2>Health <span class="muted">(last 7 days, UTC)</span></h2>
+    <div class="tiles" id="tiles"></div>
+    <p class="muted" id="rules"></p>
+    <div class="scroll"><table><thead><tr><th>Day</th><th>Chats</th><th>Messages</th><th>Model calls</th><th>Failed</th><th>Cost</th><th>Call time, median</th><th>Call time, 95%</th><th>Replies sent back</th></tr></thead>
+      <tbody id="days"></tbody></table></div>
+  </section>
   <section>
     <h2>Refunds waiting for approval</h2>
     <table><thead><tr><th>Refund</th><th>Order</th><th>Customer</th><th>Amount</th><th>Reason</th><th>Chat</th><th>Note</th><th></th></tr></thead>
@@ -89,8 +99,28 @@ function chatLink(id) {
   return a;
 }
 
+const usd = (x) => x == null ? "–" : "$" + x.toFixed(4);
+const secs = (x) => x == null ? "–" : x.toFixed(1) + " s";
+const share = (x) => x == null ? "–" : Math.round(100 * x) + "%";
+
+function showHealth(m) {
+  $("tiles").textContent = "";
+  const failed = m.model_calls ? m.failed_calls / m.model_calls : null;
+  for (const [label, value] of [["Chats", m.conversations], ["Cost", usd(m.cost_usd)], ["Cost per chat", usd(m.cost_per_conversation)],
+      ["Call time, median", secs(m.call_p50_seconds)], ["Call time, 95%", secs(m.call_p95_seconds)], ["Answer time, 95%", secs(m.message_p95_seconds)],
+      ["Failed calls", share(failed)], ["Input from cache", share(m.cached_share)]]) {
+    const t = el("div", "tile"); t.append(el("b", null, value), el("span", "muted", label)); $("tiles").append(t);
+  }
+  const list = (o) => Object.entries(o).map(([k, n]) => `${k} ${n}`).join(", ") || "none";
+  $("rules").textContent = `Refused by the policy: ${list(m.refusals)}. Errors: ${list(m.errors)}. Flagged messages: ${m.flagged}.`;
+  $("days").textContent = "";
+  if (!m.per_day.length) $("days").append(row([el("span", "muted", "No chats yet.")]));
+  m.per_day.forEach((d) => $("days").append(row([d.day, d.conversations, d.messages, d.model_calls, d.failed_calls, usd(d.cost_usd), secs(d.call_p50_seconds), secs(d.call_p95_seconds), d.replies_sent_back])));
+}
+
 async function load() {
   try {
+    showHealth(await api("/api/admin/metrics"));
     const [approvals, escalations, audit] = await Promise.all([api("/api/admin/approvals"), api("/api/admin/escalations"), api("/api/admin/audit?limit=150")]);
     $("approvals").textContent = "";
     if (!approvals.length) $("approvals").append(row([el("span", "muted", "Nothing waiting.")]));

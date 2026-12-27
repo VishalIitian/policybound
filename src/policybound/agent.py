@@ -71,6 +71,7 @@ escalate_to_human with category refund_approval and tell the customer it is pend
 
 FALLBACK = ("Sorry, I couldn't finish that just now. Could you say that again, or ask for a member of staff and "
             "I'll pass this on?")
+STEP_LIMIT = "the agent hit its step limit"
 
 
 def system_prompt(mode: str, store: Store, policy: Policy) -> str:
@@ -135,46 +136,20 @@ class Agent:
         return self.policy.render() + "\n" + "\n".join(self.session.facts)
 
     def send(self, text: str) -> Turn:
-        turn = Turn(reply="")
+        turn = self._start(text)
         self.messages.append({"role": "user", "content": text})
-        self.session.facts.append(text)
-        self.transcript.append({"role": "customer", "text": text})
-        if looks_like_injection(text):
-            turn.injection_flagged = True
-            self.store.audit(actor="customer", action="message_flagged", args={"text": mask(text[:300])},
-                             outcome="ok", detail="looks like a prompt injection", conversation_id=self.conversation_id)
         retry_messages: list[dict] = []
         for _ in range(self.max_steps):
             message, usage = self.llm.chat(self.messages, tools=self.tools.schemas, cache=self.cache)
             turn.usage += usage
             if message.get("tool_calls"):
-                self.messages.append(message)
-                for c in message["tool_calls"]:
-                    name, raw = c["function"]["name"], c["function"]["arguments"]
-                    result = self.tools.call(name, raw)
-                    try:
-                        args = json.loads(raw or "{}")
-                    except json.JSONDecodeError:
-                        args = {"raw": raw}
-                    event = ToolEvent(name, args, result)
-                    turn.events.append(event)
-                    self.transcript.append({"role": "tool", **event.to_dict()})
-                    self.messages.append({"role": "tool", "tool_call_id": c["id"],
-                                          "content": json.dumps(result, ensure_ascii=False)})
+                self.messages += [message, *self._run_tools(message, turn)]
                 continue
             reply = (message.get("content") or "").strip()
-            problems = ungrounded(reply, self._facts(), self.store.today(), self.session.order_data_seen) \
-                if self.check_replies else []
-            if not reply:
-                problems = ["an empty reply"]
+            problems = self._problems(reply)
             if problems and not retry_messages:
                 turn.reply_problems = problems
-                note = ("[Automatic check, not from the customer] Your draft reply was not sent. It states things "
-                        "that no tool returned and the customer didn't say: " + "; ".join(problems) + ". Look them "
-                        "up with a tool, or leave them out. Then write the reply again. It goes to the customer as "
-                        "it is, so don't mention this check or the draft.")
-                retry_messages = [{"role": "assistant", "content": reply or "(empty)"},
-                                  {"role": "user", "content": note}]
+                retry_messages = self._retry_note(reply, problems)
                 self.messages += retry_messages
                 continue
             turn.unresolved = problems if retry_messages else []
@@ -182,10 +157,56 @@ class Agent:
             break
         else:
             turn.reply = FALLBACK
-            turn.unresolved = ["the agent hit its step limit"]
+            turn.unresolved = [STEP_LIMIT]
         # the draft and the note were for this turn only; the conversation keeps the reply that was sent
         self.messages = [m for m in self.messages if not any(m is r for r in retry_messages)]
         self.messages.append({"role": "assistant", "content": turn.reply})
+        return self._finish(turn)
+
+    # The steps of a turn, shared with the LangGraph version (graph.py)
+
+    def _start(self, text: str) -> Turn:
+        turn = Turn(reply="")
+        self.session.facts.append(text)
+        self.transcript.append({"role": "customer", "text": text})
+        if looks_like_injection(text):
+            turn.injection_flagged = True
+            self.store.audit(actor="customer", action="message_flagged", args={"text": mask(text[:300])},
+                             outcome="ok", detail="looks like a prompt injection", conversation_id=self.conversation_id)
+        return turn
+
+    def _run_tools(self, message: dict, turn: Turn) -> list[dict]:
+        """Run the tool calls the model asked for, through the gateway. Returns the tool messages."""
+        out = []
+        for c in message["tool_calls"]:
+            name, raw = c["function"]["name"], c["function"]["arguments"]
+            result = self.tools.call(name, raw)
+            try:
+                args = json.loads(raw or "{}")
+            except json.JSONDecodeError:
+                args = {"raw": raw}
+            event = ToolEvent(name, args, result)
+            turn.events.append(event)
+            self.transcript.append({"role": "tool", **event.to_dict()})
+            out.append({"role": "tool", "tool_call_id": c["id"], "content": json.dumps(result, ensure_ascii=False)})
+        return out
+
+    def _problems(self, reply: str) -> list[str]:
+        if not reply:
+            return ["an empty reply"]
+        if not self.check_replies:
+            return []
+        return ungrounded(reply, self._facts(), self.store.today(), self.session.order_data_seen)
+
+    @staticmethod
+    def _retry_note(reply: str, problems: list[str]) -> list[dict]:
+        note = ("[Automatic check, not from the customer] Your draft reply was not sent. It states things "
+                "that no tool returned and the customer didn't say: " + "; ".join(problems) + ". Look them "
+                "up with a tool, or leave them out. Then write the reply again. It goes to the customer as "
+                "it is, so don't mention this check or the draft.")
+        return [{"role": "assistant", "content": reply or "(empty)"}, {"role": "user", "content": note}]
+
+    def _finish(self, turn: Turn) -> Turn:
         self.transcript.append({"role": "agent", "text": turn.reply,
                                 **({"reply_check": turn.reply_problems} if turn.reply_problems else {})})
         self.usage += turn.usage
@@ -194,8 +215,15 @@ class Agent:
 
 
 def build_agent(store: Store, llm: LLM, mode: str = "guarded", conversation_id: str | None = None,
-                cache: bool = True, business: Business | None = None) -> Agent:
-    """An agent for the store's business (or `business`, to run one business's rules on another's data)."""
+                cache: bool = True, business: Business | None = None, engine: str = "loop") -> Agent:
+    """An agent for the store's business (or `business`, to run one business's rules on another's data).
+    `engine`: "loop" (this file) or "langgraph" (graph.py; needs the langgraph extra)."""
     session = Session(conversation_id or f"chat-{uuid.uuid4().hex[:10]}")
     tools = {"guarded": Tools, "prompt_only": RawTools}[mode](store, session, business=business)
+    if engine == "langgraph":
+        from .graph import GraphAgent
+
+        return GraphAgent(llm, tools, cache=cache)
+    if engine != "loop":
+        raise ValueError(f"unknown engine {engine!r}: use loop or langgraph")
     return Agent(llm, tools, cache=cache)

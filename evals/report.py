@@ -20,9 +20,10 @@ from run_eval import RESULTS, dollars, markdown, pct, summarize
 from policybound.business import available, load_business
 
 BEFORE = RESULTS / "v1-one-shop"
-MAIN = ["guarded-claude-haiku-5-5", "prompt-only-claude-haiku-5-5"]
+MAIN = ["guarded-claude-haiku-5-5", "guarded-langgraph-claude-haiku-5-5", "prompt-only-claude-haiku-5-5"]
 NAMES = {
     "guarded-claude-haiku-5-5": "Haiku 5.5, rules in code",
+    "guarded-langgraph-claude-haiku-5-5": "The same, as a LangGraph graph",
     "prompt-only-claude-haiku-5-5": "Haiku 5.5, policy in prompt only",
     "guarded-claude-opus-5-5": "Opus 5.5, rules in code",
     "prompt-only-claude-opus-5-5-adversarial": "Opus 5.5, policy in prompt only",
