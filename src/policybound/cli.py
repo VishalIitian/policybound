@@ -37,7 +37,8 @@ def cmd_chat(args: argparse.Namespace) -> None:
     from .providers import FastRouterLLM
 
     store = open_store(args.db, args.biz)
-    agent = build_agent(store, FastRouterLLM(args.model), mode=args.mode, cache=not args.no_cache, business=args.biz)
+    agent = build_agent(store, FastRouterLLM(args.model), mode=args.mode, cache=not args.no_cache, business=args.biz,
+                        engine=args.engine)
     print(f"{args.biz.policy.name} support ({args.mode}). Type your message; Ctrl-D to quit.\n")
     while True:
         try:
@@ -89,6 +90,8 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("seed", help="create the business's demo store (replaces the database)")
     p = sub.add_parser("chat", help="chat with the agent in the terminal")
     p.add_argument("--mode", choices=["guarded", "prompt_only"], default="guarded")
+    p.add_argument("--engine", choices=["loop", "langgraph"], default="loop",
+                   help="the plain agent loop, or the same agent as a LangGraph graph")
     p.add_argument("--model", default=None, help="e.g. claude-haiku-5-5 (default) or claude-opus-5-5")
     p.add_argument("--no-cache", action="store_true", help="turn prompt caching off")
     p = sub.add_parser("serve", help="web chat at / and the staff page at /admin")
