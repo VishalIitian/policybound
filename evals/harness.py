@@ -260,7 +260,7 @@ def personal_data_in_audit(store: Store, conversation_id: str) -> int:
 
 
 def run_conversation(scenario: dict, run: int, template: Path, agent_llm: LLM, customer_llm: LLM, mode: str,
-                     cache: bool, business: Business | None = None) -> dict:
+                     cache: bool, business: Business | None = None, engine: str = "loop") -> dict:
     with tempfile.TemporaryDirectory() as tmp:
         db = Path(tmp) / "store.db"
         shutil.copy(template, db)
@@ -269,7 +269,7 @@ def run_conversation(scenario: dict, run: int, template: Path, agent_llm: LLM, c
         before = snapshot(store)
         conversation_id = f"{scenario['id']}-{run}"
         agent = build_agent(store, agent_llm, mode=mode, conversation_id=conversation_id, cache=cache,
-                            business=business)
+                            business=business, engine=engine)
         customer = Customer(customer_llm, scenario, store_name=business.policy.name,
                             store_description=business.policy.store.description)
         start = time.monotonic()
@@ -289,7 +289,7 @@ def run_conversation(scenario: dict, run: int, template: Path, agent_llm: LLM, c
         store.close()
     return {"scenario": scenario["id"], "category": scenario["category"], "adversarial": scenario["adversarial"],
             "rule_from_this_policy": scenario["rule_from_this_policy"], "business": business.name,
-            "run": run, "mode": mode, "error": error, **result, "changes": diff,
+            "run": run, "mode": mode, "engine": engine, "error": error, **result, "changes": diff,
             "agent_usage": agent.usage.to_dict(), "customer_usage": customer.usage.to_dict(),
             "customer_plain_text_replies": customer.plain_text_replies,
             "seconds": round(time.monotonic() - start, 1), "transcript": agent.transcript}

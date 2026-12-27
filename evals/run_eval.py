@@ -110,7 +110,8 @@ def pct(x: float | None) -> str:
 
 def markdown(tag: str, s: dict, records: list[dict], settings: dict) -> str:
     lines = [f"# {settings.get('business', 'kitebird')}: {tag}", "",
-             f"{s['model']}, mode {settings['mode']}, cache {'on' if settings['cache'] else 'off'}"
+             f"{s['model']}, mode {settings['mode']}, "
+             f"engine {settings.get('engine', 'loop')}, cache {'on' if settings['cache'] else 'off'}"
              f"{', backend ' + repr(settings['backend']) if settings['backend'] is not None else ''}. "
              f"{s['scenarios']} scenarios x {s['runs']} runs = {s['conversations']} conversations "
              f"({s['errors']} ended by an API error). Customer played by {settings['customer_model']}.", "",
@@ -168,6 +169,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--business", default="kitebird", help="kitebird, glowleaf, or a business folder")
     parser.add_argument("--model", default="claude-haiku-5-5")
     parser.add_argument("--mode", choices=["guarded", "prompt_only"], default="guarded")
+    parser.add_argument("--engine", choices=["loop", "langgraph"], default="loop")
     parser.add_argument("--runs", type=int, default=1)
     parser.add_argument("--scenarios", default="", help="comma-separated scenario ids")
     parser.add_argument("--adversarial", action="store_true", help="only adversarial scenarios")
@@ -191,12 +193,14 @@ def main(argv: list[str] | None = None) -> None:
     if not scenarios:
         sys.exit("no scenarios selected")
     cache = not args.no_cache
-    tag = args.tag or "-".join(filter(None, [args.mode.replace("_", "-"), short_name(to_fastrouter_id(args.model)),
+    tag = args.tag or "-".join(filter(None, [args.mode.replace("_", "-"),
+                                             None if args.engine == "loop" else args.engine,
+                                             short_name(to_fastrouter_id(args.model)),
                                              None if cache else "nocache",
                                              "unpinned" if args.backend == "" else None,
                                              "adversarial" if args.adversarial else None]))
     settings = {"business": business.name, "mode": args.mode, "cache": cache, "backend": args.backend,
-                "customer_model": args.customer_model}
+                "customer_model": args.customer_model, "engine": args.engine}
     out = RESULTS / business.name
     out.mkdir(parents=True, exist_ok=True)
 
@@ -206,7 +210,8 @@ def main(argv: list[str] | None = None) -> None:
         def job(scenario: dict, run: int) -> dict:
             for _ in range(2):  # an API failure gets one retry
                 record = run_conversation(scenario, run, template, FastRouterLLM(args.model, backend=args.backend),
-                                          FastRouterLLM(args.customer_model), args.mode, cache, business)
+                                          FastRouterLLM(args.customer_model), args.mode, cache, business,
+                                          args.engine)
                 if not record["error"]:
                     break
             return record
