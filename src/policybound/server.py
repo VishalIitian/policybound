@@ -1,4 +1,5 @@
-"""Web API and pages: the customer chat at /, and the staff page at /admin (approval queue, escalations, audit log).
+"""Web API and pages: the customer chat at /, and the staff page at /admin (health, approval queue,
+escalations, audit log).
 
 The server listens on 127.0.0.1 unless told otherwise. The staff API needs `Authorization: Bearer <key>` when
 POLICYBOUND_ADMIN_KEY is set (compared in constant time). Conversations live in memory, with their transcripts
@@ -19,14 +20,15 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.responses import FileResponse, PlainTextResponse
 from openai import OpenAIError
 from pydantic import BaseModel, Field
 
 from .agent import Agent, build_agent
 from .business import Business, load_business
 from .guardrails import mask
+from .metrics import Metrics, ObservedLLM
 from .providers import LLM, FastRouterLLM, ModelError
 from .public import MIN_KEY_LENGTH, Budget, BudgetReached, MeteredLLM, PublicConfig, RateLimit, visitor
 from .seed import seed
@@ -59,7 +61,8 @@ def reset_demo(store: Store, business: Business) -> None:
 
 
 def create_app(store: Store, llm_factory: Callable[[], LLM] | None = None, admin_key: str | None = None,
-               cache: bool = True, business: Business | None = None, public: PublicConfig | None = None) -> FastAPI:
+               cache: bool = True, business: Business | None = None, public: PublicConfig | None = None,
+               engine: str = "loop") -> FastAPI:
     business = business or load_business(store.business())
     app = FastAPI(title=f"policybound: {business.policy.name}", docs_url=None, redoc_url=None)
     agents: OrderedDict[str, tuple[Agent, threading.Lock]] = OrderedDict()
@@ -67,6 +70,7 @@ def create_app(store: Store, llm_factory: Callable[[], LLM] | None = None, admin
     admin_key = admin_key if admin_key is not None else os.environ.get("POLICYBOUND_ADMIN_KEY")
     make_llm = llm_factory or FastRouterLLM
     last_message = float("-inf")
+    metrics = Metrics(store.path.with_name("metrics.db"))
     if public:
         if len(admin_key or "") < MIN_KEY_LENGTH:
             raise ValueError(f"a public server needs POLICYBOUND_ADMIN_KEY, at least {MIN_KEY_LENGTH} characters")
@@ -121,8 +125,10 @@ def create_app(store: Store, llm_factory: Callable[[], LLM] | None = None, admin
             last_message = now
             if entry is None:
                 try:
-                    llm = MeteredLLM(make_llm(), budget) if public else make_llm()
-                    agent = build_agent(store, llm, mode=body.mode, cache=cache, business=business)
+                    observed = ObservedLLM(make_llm(), metrics)
+                    llm = MeteredLLM(observed, budget) if public else observed
+                    agent = build_agent(store, llm, mode=body.mode, cache=cache, business=business, engine=engine)
+                    observed.conversation_id = agent.conversation_id
                 except ModelError as e:
                     raise HTTPException(503, str(e)) from e
                 entry = (agent, threading.Lock())
@@ -133,6 +139,7 @@ def create_app(store: Store, llm_factory: Callable[[], LLM] | None = None, admin
         with lock:
             if sum(m["role"] == "customer" for m in agent.transcript) >= MAX_MESSAGES:
                 raise HTTPException(429, "this chat is too long; start a new one")
+            start = time.monotonic()
             try:
                 turn = agent.send(body.message)
             except BudgetReached as e:
@@ -141,6 +148,7 @@ def create_app(store: Store, llm_factory: Callable[[], LLM] | None = None, admin
                 raise HTTPException(502, str(e)) from e
             except OpenAIError as e:  # its text can name the account or the gateway, so it isn't shown
                 raise HTTPException(502, "the model isn't answering right now; please try again") from e
+            metrics.turn(agent.conversation_id, engine, time.monotonic() - start, turn)
         customer = store.customer(agent.session.customer_id) if agent.session.customer_id else None
         return {"conversation_id": agent.conversation_id, "mode": agent.tools.mode, "reply": turn.reply,
                 "events": [e.to_dict() for e in turn.events], "reply_check": turn.reply_problems,
@@ -187,5 +195,13 @@ def create_app(store: Store, llm_factory: Callable[[], LLM] | None = None, admin
         customer = store.customer(row["customer_id"]) if row["customer_id"] else None
         row["customer"] = {"name": customer["name"], "email": mask(customer["email"])} if customer else None
         return row
+
+    @app.get("/api/admin/metrics", dependencies=[Depends(staff)])
+    def metrics_summary(days: int = Query(default=7, ge=1, le=90)) -> dict:
+        return metrics.summary(days)
+
+    @app.get("/metrics", dependencies=[Depends(staff)])
+    def prometheus() -> PlainTextResponse:
+        return PlainTextResponse(metrics.prometheus(), media_type="text/plain; version=0.0.4")
 
     return app
