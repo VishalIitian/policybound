@@ -1,0 +1,75 @@
+# policybound on Kubernetes: one pod, its database on a volume, reachable inside the cluster at policybound:80.
+# docs/KUBERNETES.md has the steps. CI runs this file on a kind cluster.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: policybound-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: { storage: 1Gi }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: policybound
+  labels: { app: policybound }
+spec:
+  # One pod, and the old one stops before the new one starts: SQLite has one writer, and open chats live in memory.
+  # More pods need the store moved to PostgreSQL first.
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: policybound }
+  template:
+    metadata:
+      labels: { app: policybound }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: app
+          image: policybound:latest
+          imagePullPolicy: IfNotPresent
+          ports: [{ name: http, containerPort: 8000 }]
+          envFrom:
+            - secretRef: { name: policybound }  # FASTROUTER_API_KEY, POLICYBOUND_ADMIN_KEY
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { memory: 512Mi }
+          startupProbe:
+            httpGet: { path: /api/business, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: { path: /api/business, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /api/business, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 5
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: policybound-data }
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: policybound
+spec:
+  selector: { app: policybound }
+  ports: [{ name: http, port: 80, targetPort: http }]

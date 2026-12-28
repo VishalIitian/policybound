@@ -210,20 +210,39 @@ class Agent:
         self.transcript.append({"role": "agent", "text": turn.reply,
                                 **({"reply_check": turn.reply_problems} if turn.reply_problems else {})})
         self.usage += turn.usage
-        self.store.save_conversation(self.conversation_id, self.tools.mode, self.session.customer_id, self.transcript)
+        self._save()
         return turn
+
+    def _save(self) -> None:
+        self.store.save_conversation(self.conversation_id, self.tools.mode, self.session.customer_id, self.transcript)
+
+    # Telling the customer what staff decided: only the LangGraph version waits for that
+
+    @property
+    def waiting(self) -> list[str]:
+        """Refunds this chat is waiting for staff to decide."""
+        return []
+
+    def updates(self) -> list[str]:
+        return [m["text"] for m in self.transcript if m.get("update")]
 
 
 def build_agent(store: Store, llm: LLM, mode: str = "guarded", conversation_id: str | None = None,
-                cache: bool = True, business: Business | None = None, engine: str = "loop") -> Agent:
+                cache: bool = True, business: Business | None = None, engine: str = "loop",
+                checkpointer: Any = None) -> Agent:
     """An agent for the store's business (or `business`, to run one business's rules on another's data).
-    `engine`: "loop" (this file) or "langgraph" (graph.py; needs the langgraph extra)."""
-    session = Session(conversation_id or f"chat-{uuid.uuid4().hex[:10]}")
+    `engine`: "loop" (this file) or "langgraph" (graph.py; needs the langgraph extra).
+    `checkpointer`: for langgraph, where chats are saved; a saved `conversation_id` carries on where it stopped."""
+    saved = store.session(conversation_id) if checkpointer is not None and conversation_id else None
+    session = Session(**saved) if saved else Session(conversation_id or f"chat-{uuid.uuid4().hex[:10]}")
     tools = {"guarded": Tools, "prompt_only": RawTools}[mode](store, session, business=business)
     if engine == "langgraph":
         from .graph import GraphAgent
 
-        return GraphAgent(llm, tools, cache=cache)
+        agent = GraphAgent(llm, tools, cache=cache, checkpointer=checkpointer)
+        if saved:
+            agent.transcript = store.conversation(conversation_id)["transcript"]
+        return agent
     if engine != "loop":
         raise ValueError(f"unknown engine {engine!r}: use loop or langgraph")
     return Agent(llm, tools, cache=cache)

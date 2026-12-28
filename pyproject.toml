@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-langgraph = ["langgraph>=1.0"]  # the same agent as a LangGraph graph (graph.py)
+langgraph = ["langgraph>=1.0", "langgraph-checkpoint-sqlite>=3.0"]  # the same agent as a LangGraph graph (graph.py)
 
 [project.scripts]
 policybound = "policybound.cli:main"
