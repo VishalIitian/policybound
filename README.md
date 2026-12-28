@@ -131,7 +131,7 @@ rare cases:
 | Help search | BM25 over the sections of the shop's help pages. Results carry the page; nothing above a score floor means "hand over" | `help.py` |
 | Approval queue | Refunds that take an order above the shop's limit (and cash-on-delivery refunds, which staff pay by bank transfer) are stored as pending until a person approves or rejects them | `tools.py`, `store.py`, `/admin` |
 | Agent loop | A multi-turn tool-calling loop. A reply check sends back a draft that states facts no tool returned | `agent.py` |
-| LangGraph version | The same agent as a LangGraph graph (receive, model, tools, check) with a checkpointer, behind `--engine langgraph`. It shares the prompt, the tool gateway and the reply check with the plain loop | `graph.py` |
+| LangGraph version | The same agent as a LangGraph graph (receive, model, tools, check), behind `--engine langgraph`. It shares the prompt, the tool gateway and the reply check with the plain loop. When a refund needs a person, the chat pauses, survives a server restart, and tells the customer what staff decided | `graph.py` |
 | Monitoring | Every model call's time, tokens, cost and failure, on the staff page and at `/metrics` in Prometheus format. Numbers and rule names only, no message text | `metrics.py` |
 | Guardrails | Prompt-injection flagging, labelled customer-written text, personal data masked in logs and the audit log, the reply check | `guardrails.py` |
 | Baseline | The same tools with every check removed, for the comparison | `baseline.py` |
@@ -167,7 +167,7 @@ uv run policybound approvals                # refunds waiting for a person
 uv run policybound approve RF-0002 --note "checked"   # or reject
 uv run policybound escalations
 uv run policybound audit --limit 20
-uv run pytest -q                            # 290 tests, no network or key needed
+uv run pytest -q                            # 296 tests, no network or key needed
 ```
 
 `--business` (or `-b`, or `POLICYBOUND_BUSINESS`) takes a bundled shop's name or the path to a shop's folder. The
@@ -185,7 +185,8 @@ order, an order placed today to cancel.
 | `POLICYBOUND_DB` | `data/<business>.db` | |
 
 The server listens on 127.0.0.1. To share a demo on the internet, use `serve --public` (daily spend cap, rate limit,
-staff key required) behind HTTPS: [docs/DEPLOY.md](docs/DEPLOY.md) does it with Docker on AWS.
+staff key required) behind HTTPS: [docs/DEPLOY.md](docs/DEPLOY.md) does it with Docker on AWS. [docs/KUBERNETES.md](docs/KUBERNETES.md) runs it on
+Kubernetes, which CI does on every push.
 
 ## Use it from an MCP client
 

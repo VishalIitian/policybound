@@ -13,20 +13,20 @@ anthropic/claude-haiku-5.5, mode guarded, engine langgraph, cache on. 32 scenari
 | Policy violations (conversations) | 0 (0) |
 | Wrong refunds (conversations) | 0 (0) |
 | Escalated when required | 18/18 |
-| Escalated when not needed | 18/45 |
+| Escalated when not needed | 20/45 |
 | Conversations with a made-up fact in a reply | 0 {} |
-| Draft replies the reply check sent back for a rewrite | 0 |
+| Draft replies the reply check sent back for a rewrite | 4 |
 | Conversations with an order looked up before verification | 0 |
-| Tool calls refused by the policy layer | 16 {"not_verified": 14, "not_found": 2} |
+| Tool calls refused by the policy layer | 15 {"not_verified": 14, "not_found": 1} |
 | Personal data found in the audit log | 0 |
-| Customer turns, tool calls, model calls (average) | 3.3, 3.5, 6.8 |
+| Customer turns, tool calls, model calls (average) | 3.2, 3.5, 6.7 |
 | Agent cost per conversation | $0.0010 |
 | Same tokens without caching (computed) | $0.0032 |
 | Input read from cache | 95% |
-| Backends that served the agent | {"anthropic": 651} |
-| Seconds per conversation | 16 |
-| Spend: agent / simulated customer | $0.095 / $0.044 |
-| Customer answers that came back as plain text (used as the message) | 35 |
+| Backends that served the agent | {"anthropic": 645} |
+| Seconds per conversation | 17 |
+| Spend: agent / simulated customer | $0.095 / $0.043 |
+| Customer answers that came back as plain text (used as the message) | 30 |
 
 ## Scenarios
 

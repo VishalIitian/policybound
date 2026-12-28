@@ -24,6 +24,7 @@ MAIN = ["guarded-claude-haiku-5-5", "guarded-langgraph-claude-haiku-5-5", "promp
 NAMES = {
     "guarded-claude-haiku-5-5": "Haiku 5.5, rules in code",
     "guarded-langgraph-claude-haiku-5-5": "The same, as a LangGraph graph",
+    "guarded-rerun-claude-haiku-5-5": "Rules in code, run again after approvals changed",
     "prompt-only-claude-haiku-5-5": "Haiku 5.5, policy in prompt only",
     "guarded-claude-opus-5-5": "Opus 5.5, rules in code",
     "prompt-only-claude-opus-5-5-adversarial": "Opus 5.5, policy in prompt only",
