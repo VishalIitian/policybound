@@ -111,8 +111,9 @@ def test_a_decision_is_told_with_the_next_message_too(store):
     agent.send("any news?")
     [update] = agent.updates()
     assert "did not approve" in update
-    assert [m["role"] for m in agent.messages[-3:]] == ["assistant", "user", "assistant"]
+    assert [m["role"] for m in agent.messages[-5:]] == ["assistant", "tool", "assistant", "user", "assistant"]
     assert agent.messages[-3]["content"] == update
+    assert "rejected by a member of staff" in agent.messages[-4]["content"]  # looked up
 
 
 def test_resuming_the_graph_does_not_approve_anything(store):

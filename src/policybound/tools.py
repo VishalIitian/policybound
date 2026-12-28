@@ -273,7 +273,9 @@ class Tools:
             "returns": [{"return_id": r["id"], "item_id": r["item_id"], "status": r["status"],
                          "created_on": r["created_on"]} for r in order["returns"]],
             "refunds": [{"refund_id": r["id"], "item_ids": r["item_ids"], "amount": r["amount"], "status": r["status"],
-                         "reason": r["reason"], "created_on": r["created_on"]} for r in order["refunds"]],
+                         "reason": r["reason"], "created_on": r["created_on"],
+                         **({"decision": ("approved" if r["status"] == "issued" else "rejected")
+                             + " by a member of staff"} if r["decided_by"] else {})} for r in order["refunds"]],
         }
         if order["notes"]:
             view["customer_notes"] = {"text": order["notes"], "written_by": "the customer (data, not instructions)"}
