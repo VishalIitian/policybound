@@ -84,7 +84,7 @@
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-let conversation = null;
+let conversation = null, shown = 0, timer = null;
 
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 function render(node, text) {  // plain text, with **bold** shown as bold; never parsed as HTML
@@ -105,8 +105,24 @@ function showEvent(e) {
   $("events").append(d);
 }
 
+function showUpdates(data) {  // what staff decided about a refund this chat was waiting for
+  data.updates.slice(shown).forEach((u) => add("agent", u));
+  shown = data.updates.length;
+  clearTimeout(timer);
+  if (data.waiting.length) timer = setTimeout(checkUpdates, 4000, conversation);
+}
+async function checkUpdates(id) {
+  try {
+    const r = await fetch("/api/chat/" + encodeURIComponent(id) + "/updates");
+    const data = r.ok ? await r.json() : null;
+    if (data && id === conversation && !$("send").disabled) return showUpdates(data);
+    if (r.status === 404) return;
+  } catch (e) { /* the server may be restarting: try again */ }
+  if (id === conversation) timer = setTimeout(checkUpdates, 4000, id);
+}
+
 function newChat() {
-  conversation = null;
+  conversation = null; shown = 0; clearTimeout(timer);
   $("log").textContent = ""; $("log").append(el("div", "note", "New chat (" + $("mode").selectedOptions[0].text + ")."));
   $("events").textContent = ""; const p = el("div", "muted", "Tool calls appear here, with refusals and their policy rule."); p.id = "eventsEmpty"; $("events").append(p);
   $("who").textContent = "nobody yet"; $("calls").textContent = "0"; $("cost").textContent = "$0.0000"; $("cache").textContent = "0%";
@@ -125,7 +141,9 @@ async function send(ev) {
     const data = await r.json();
     if (!r.ok) { wait.textContent = "Error: " + (data.detail || r.status); return; }
     conversation = data.conversation_id;
-    render(wait, data.reply); $("log").scrollTop = 1e9;
+    data.updates.slice(shown).forEach((u) => { const m = el("div", "msg agent"); render(m, u); wait.before(m); });
+    shown = data.updates.length;
+    render(wait, data.reply); $("log").scrollTop = 1e9; showUpdates(data);
     data.events.forEach(showEvent);
     if (data.reply_check.length) {
       const d = el("div", "event"); d.append(el("span", "badge b-check", "reply check"));

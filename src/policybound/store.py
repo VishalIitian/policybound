@@ -14,6 +14,7 @@ import sqlite3
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import asdict
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -61,6 +62,8 @@ CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit_log
     BEGIN SELECT RAISE(ABORT, 'the audit log is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit_log
     BEGIN SELECT RAISE(ABORT, 'the audit log is append-only'); END;
+CREATE TABLE IF NOT EXISTS sessions (
+    conversation_id TEXT PRIMARY KEY REFERENCES conversations(id), data TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS order_items_order ON order_items(order_id);
 CREATE INDEX IF NOT EXISTS orders_customer ON orders(customer_id);
 CREATE INDEX IF NOT EXISTS refunds_order ON refunds(order_id);
@@ -221,6 +224,16 @@ class Store:
                       "transcript = excluded.transcript",
                       (conversation_id, mode, datetime.now().isoformat(timespec="seconds"), customer_id,
                        json.dumps(transcript, ensure_ascii=False)))
+
+    def save_session(self, session: Any) -> None:
+        """What a chat has proved about its customer (tools.Session), for chats that outlive the server."""
+        with self.tx() as c:
+            c.execute("INSERT OR REPLACE INTO sessions (conversation_id, data) VALUES (?, ?)",
+                      (session.conversation_id, json.dumps(asdict(session), ensure_ascii=False)))
+
+    def session(self, conversation_id: str) -> dict | None:
+        row = self.one("SELECT data FROM sessions WHERE conversation_id = ?", (conversation_id,))
+        return json.loads(row["data"]) if row else None
 
     def decide_refund(self, refund_id: str, approve: bool, by: str, note: str = "") -> dict:
         """A person approves or rejects a refund waiting in the queue."""

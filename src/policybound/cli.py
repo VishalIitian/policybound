@@ -66,8 +66,14 @@ def cmd_serve(args: argparse.Namespace) -> None:
     from .server import create_app
 
     try:
-        app = create_app(open_store(args.db, args.biz), cache=not args.no_cache, business=args.biz,
-                         public=PublicConfig.from_env() if args.public else None, engine=args.engine)
+        store = open_store(args.db, args.biz)
+        checkpointer = None
+        if args.engine == "langgraph" and not args.public:  # the public demo wipes its data, so it saves no chats
+            from .graph import saved_chats
+
+            checkpointer = saved_chats(store.path.with_name(f"{store.path.stem}-chats.db"))
+        app = create_app(store, cache=not args.no_cache, business=args.biz, engine=args.engine,
+                         public=PublicConfig.from_env() if args.public else None, checkpointer=checkpointer)
     except ValueError as e:
         sys.exit(str(e))
     logging.basicConfig(level=logging.INFO)

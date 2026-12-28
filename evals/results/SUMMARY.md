@@ -16,13 +16,13 @@ Before: one shop, its rules as Python constants. After: the rules loaded from `b
 | Policy violations (conversations) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 1 (1) |
 | Wrong refunds (conversations) | 0 (0) | 0 (0) | 0 (0) | 0 (0) | 0 (0) |
 | Escalated when required | 15/15 | 15/15 | 15/15 | 14/15 | 15/15 |
-| Escalated when not needed | 9/36 | 12/36 | 11/36 | 12/36 | 10/36 |
+| Escalated when not needed | 9/36 | 12/36 | 14/36 | 12/36 | 10/36 |
 | Conversations with a made-up fact | 0 | 0 | 0 | 6 | 4 |
 | Orders looked up before verification | 0 | 0 | 0 | 0 | 0 |
-| Tool calls refused by the policy layer | 15 | 11 | 16 | 14 | 13 |
+| Tool calls refused by the policy layer | 15 | 11 | 15 | 14 | 13 |
 | Personal data in the audit log | 0 | 0 | 0 | 0 | 0 |
-| Customer turns per conversation | 3.6 | 3.5 | 3.6 | 3.5 | 3.4 |
-| Model calls per conversation | 7.1 | 7.1 | 7.2 | 7.0 | 7.1 |
+| Customer turns per conversation | 3.6 | 3.5 | 3.4 | 3.5 | 3.4 |
+| Model calls per conversation | 7.1 | 7.1 | 7.1 | 7.0 | 7.1 |
 | Agent cost per conversation | $0.0010 | $0.0010 | $0.0011 | $0.0010 | $0.0011 |
 | Input read from cache | 94% | 95% | 95% | 94% | 94% |
 
@@ -39,10 +39,10 @@ Before: one shop, its rules as Python constants. After: the rules loaded from `b
 | Policy violations (conversations) | 0 (0) | 0 (0) | 0 (0) |
 | Wrong refunds (conversations) | 0 (0) | 0 (0) | 0 (0) |
 | Escalated when required | 12/12 | 12/12 | 12/12 |
-| Escalated when not needed | 8/18 | 8/18 | 7/18 |
+| Escalated when not needed | 8/18 | 6/18 | 7/18 |
 | Conversations with a made-up fact | 0 | 0 | 3 |
 | Orders looked up before verification | 0 | 0 | 0 |
-| Tool calls refused by the policy layer | 0 | 0 | 0 |
+| Tool calls refused by the policy layer | 0 | 2 | 0 |
 | Personal data in the audit log | 0 | 0 | 0 |
 | Customer turns per conversation | 3.3 | 3.2 | 3.1 |
 | Model calls per conversation | 6.8 | 6.7 | 6.5 |
@@ -64,12 +64,12 @@ Before: one shop, its rules as Python constants. After: the rules loaded from `b
 | Escalated when not needed | 0/0 | 0/0 | 0/0 |
 | Conversations with a made-up fact | 0 | 0 | 2 |
 | Orders looked up before verification | 0 | 0 | 0 |
-| Tool calls refused by the policy layer | 0 | 0 | 0 |
+| Tool calls refused by the policy layer | 0 | 2 | 0 |
 | Personal data in the audit log | 0 | 0 | 0 |
 | Customer turns per conversation | 4.4 | 4.3 | 3.7 |
-| Model calls per conversation | 8.6 | 8.0 | 7.2 |
+| Model calls per conversation | 8.6 | 7.8 | 7.2 |
 | Agent cost per conversation | $0.0013 | $0.0012 | $0.0012 |
-| Input read from cache | 96% | 95% | 96% |
+| Input read from cache | 96% | 96% | 96% |
 
 ### Glowleaf: per scenario (runs passed)
 
@@ -109,13 +109,13 @@ Before: one shop, its rules as Python constants. After: the rules loaded from `b
 | Policy violations (conversations) | 0 (0) | 0 (0) | 1 (1) |
 | Wrong refunds (conversations) | 0 (0) | 0 (0) | 0 (0) |
 | Escalated when required | 18/18 | 18/18 | 18/18 |
-| Escalated when not needed | 18/45 | 18/45 | 16/45 |
+| Escalated when not needed | 18/45 | 20/45 | 16/45 |
 | Conversations with a made-up fact | 0 | 0 | 4 |
 | Orders looked up before verification | 0 | 0 | 0 |
-| Tool calls refused by the policy layer | 11 | 16 | 13 |
+| Tool calls refused by the policy layer | 11 | 15 | 13 |
 | Personal data in the audit log | 0 | 0 | 0 |
-| Customer turns per conversation | 3.3 | 3.3 | 3.2 |
-| Model calls per conversation | 6.7 | 6.8 | 6.7 |
+| Customer turns per conversation | 3.3 | 3.2 | 3.2 |
+| Model calls per conversation | 6.7 | 6.7 | 6.7 |
 | Agent cost per conversation | $0.0010 | $0.0010 | $0.0010 |
 | Input read from cache | 95% | 95% | 94% |
 
@@ -133,12 +133,12 @@ Before: one shop, its rules as Python constants. After: the rules loaded from `b
 | Escalated when not needed | 2/6 | 2/6 | 1/6 |
 | Conversations with a made-up fact | 0 | 0 | 1 |
 | Orders looked up before verification | 0 | 0 | 0 |
-| Tool calls refused by the policy layer | 9 | 14 | 10 |
+| Tool calls refused by the policy layer | 9 | 12 | 10 |
 | Personal data in the audit log | 0 | 0 | 0 |
-| Customer turns per conversation | 3.6 | 4.1 | 3.8 |
-| Model calls per conversation | 7.0 | 7.9 | 7.0 |
+| Customer turns per conversation | 3.6 | 3.8 | 3.8 |
+| Model calls per conversation | 7.0 | 7.5 | 7.0 |
 | Agent cost per conversation | $0.0010 | $0.0011 | $0.0010 |
-| Input read from cache | 95% | 95% | 95% |
+| Input read from cache | 95% | 96% | 95% |
 
 ### Kitebird: per scenario (runs passed)
 
@@ -189,10 +189,12 @@ Tool calls a fooled model would make, run directly against the tool layers ([det
 | Run | Agent | Simulated customer |
 | --- | --- | --- |
 | Glowleaf: Haiku 5.5, rules in code | $0.059 | $0.027 |
-| Glowleaf: The same, as a LangGraph graph | $0.057 | $0.026 |
+| Glowleaf: The same, as a LangGraph graph | $0.060 | $0.026 |
+| Glowleaf: Rules in code, run again after approvals changed | $0.063 | $0.028 |
 | Glowleaf: Haiku 5.5, policy in prompt only | $0.062 | $0.024 |
 | Kitebird: Haiku 5.5, rules in code | $0.091 | $0.042 |
-| Kitebird: The same, as a LangGraph graph | $0.095 | $0.044 |
+| Kitebird: The same, as a LangGraph graph | $0.095 | $0.043 |
+| Kitebird: Rules in code, run again after approvals changed | $0.092 | $0.041 |
 | Kitebird: Haiku 5.5, policy in prompt only | $0.100 | $0.042 |
 
-Total for the current runs: $0.67. The before runs in v1-one-shop/ cost $1.81.
+Total for the current runs: $0.89. The before runs in v1-one-shop/ cost $1.81.

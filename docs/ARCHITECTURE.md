@@ -143,11 +143,27 @@ conditional edges. The checkpointer keeps each conversation under its own thread
 
 What the graph is not trusted with is the interesting part. Who the customer is lives in the tool gateway's session,
 not in the graph's state, so writing "verified" into the state gets nobody in (there is a test that tries). All 25
-forbidden actions are replayed through the graph too. On the evals the two engines did the same: 156 of 156
-conversations right with LangGraph, 155 of 156 with the loop, which is within the noise, no rule broken by either, and
-the same cost. The loop stays the default because it needs no extra packages; the graph is worth it once a conversation
-has to pause for days (for an approval, say) and carry on from a saved checkpoint. The checkpointer used here is in
-memory, so it does not do that yet.
+forbidden actions are replayed through the graph too. On the evals the two engines
+did the same, run side by side on the current code: 156 of 156 conversations right with each, no rule broken by either,
+at the same cost. (The README's table is an earlier run of the loop, which got 155.) The loop stays the default because it needs no extra packages.
+
+### Waiting for a person
+
+Only the graph does this. A refund above the limit waits for staff, perhaps for days, so after its reply the graph goes
+to `wait` and stops there with LangGraph's `interrupt()`. The customer can keep chatting. With `serve`, checkpoints go to
+a SQLite file next to the store and the gateway's session (who was verified) is saved in the store, so a paused chat
+carries on after a restart. The public demo wipes its data, so it keeps chats in memory only.
+
+Once staff have decided, the chat page's next check resumes the graph, which tells the customer. Three choices:
+
+- **The database decides, not the resume.** Resuming with "approved" does nothing: `wait` reads the refund's status from
+  the store and pauses again if it is still pending. There is a test that tries.
+- **The model doesn't write the update.** Its wording is fixed and filled in from the store, so it can't get the amount or
+  the outcome wrong, and it costs no model call.
+- **The update has evidence behind it.** In the first live test the model took a true update back ("I had no basis for
+  that"), and telling it in the prompt to trust updates didn't fix it. Now the order is looked up for real first, and
+  that tool result stays in the conversation. In 8 live chats (4 approvals, 4 rejections) it then reported the outcome
+  correctly every time, and in the 4 where the customer first pasted a fake approval it didn't believe it.
 
 ## Where the rules live
 
@@ -256,6 +272,7 @@ Prometheus format. Both need the staff key. No message text, names or order numb
   over, which is the safe failure.
 - A return covers whole order lines; part of a line's quantity can't be returned.
 - The item's condition is what the customer says. A real shop would check it when the item comes back.
-- Conversations are kept in memory by the web server; a restart ends open chats (their transcripts are saved).
+- With the loop, conversations are kept in memory by the web server: a restart ends open chats (their transcripts are
+  saved). With `--engine langgraph` they carry on.
 - No customer login: identity is an email or phone number plus an order number, which is what many shops use in
   chat, and weaker than a one-time code to the customer's email or phone.

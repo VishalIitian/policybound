@@ -18,7 +18,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, PlainTextResponse
@@ -62,7 +62,8 @@ def reset_demo(store: Store, business: Business) -> None:
 
 def create_app(store: Store, llm_factory: Callable[[], LLM] | None = None, admin_key: str | None = None,
                cache: bool = True, business: Business | None = None, public: PublicConfig | None = None,
-               engine: str = "loop") -> FastAPI:
+               engine: str = "loop", checkpointer: Any = None) -> FastAPI:
+    """`checkpointer`: with engine "langgraph", where chats are saved so that they survive a restart (graph.py)."""
     business = business or load_business(store.business())
     app = FastAPI(title=f"policybound: {business.policy.name}", docs_url=None, redoc_url=None)
     agents: OrderedDict[str, tuple[Agent, threading.Lock]] = OrderedDict()
@@ -76,6 +77,24 @@ def create_app(store: Store, llm_factory: Callable[[], LLM] | None = None, admin
             raise ValueError(f"a public server needs POLICYBOUND_ADMIN_KEY, at least {MIN_KEY_LENGTH} characters")
         budget = Budget(store.path.with_name("spend.db"), public.daily_usd)
         rate = RateLimit(public.per_minute, public.per_day)
+
+    def open_agent(mode: str, conversation_id: str | None = None) -> tuple[Agent, threading.Lock]:
+        """A new chat, or a saved one opened again. Call it holding agents_lock."""
+        observed = ObservedLLM(make_llm(), metrics)
+        llm = MeteredLLM(observed, budget) if public else observed
+        agent = build_agent(store, llm, mode=mode, cache=cache, business=business, engine=engine,
+                            conversation_id=conversation_id, checkpointer=checkpointer)
+        observed.conversation_id = agent.conversation_id
+        agents[agent.conversation_id] = entry = (agent, threading.Lock())
+        while len(agents) > MAX_CONVERSATIONS:
+            agents.popitem(last=False)
+        return entry
+
+    def find_agent(conversation_id: str | None) -> tuple[Agent, threading.Lock] | None:
+        entry = agents.get(conversation_id) if conversation_id else None
+        if entry is None and conversation_id and checkpointer is not None and store.session(conversation_id):
+            entry = open_agent(store.conversation(conversation_id)["mode"], conversation_id)
+        return entry
 
     def staff(authorization: str = Header(default="")) -> None:
         if admin_key and not hmac.compare_digest(authorization.encode(), f"Bearer {admin_key}".encode()):
@@ -117,24 +136,20 @@ def create_app(store: Store, llm_factory: Callable[[], LLM] | None = None, admin
             except BudgetReached as e:
                 raise HTTPException(503, str(e)) from e
         with agents_lock:
-            entry = agents.get(body.conversation_id) if body.conversation_id else None
             now = time.monotonic()
+            try:
+                entry = find_agent(body.conversation_id)
+            except ModelError as e:
+                raise HTTPException(503, str(e)) from e
             if public and entry is None and now - last_message > public.reset_after:
                 agents.clear()
                 reset_demo(store, business)
             last_message = now
             if entry is None:
                 try:
-                    observed = ObservedLLM(make_llm(), metrics)
-                    llm = MeteredLLM(observed, budget) if public else observed
-                    agent = build_agent(store, llm, mode=body.mode, cache=cache, business=business, engine=engine)
-                    observed.conversation_id = agent.conversation_id
+                    entry = open_agent(body.mode)
                 except ModelError as e:
                     raise HTTPException(503, str(e)) from e
-                entry = (agent, threading.Lock())
-                agents[agent.conversation_id] = entry
-                while len(agents) > MAX_CONVERSATIONS:
-                    agents.popitem(last=False)
         agent, lock = entry
         with lock:
             if sum(m["role"] == "customer" for m in agent.transcript) >= MAX_MESSAGES:
@@ -149,12 +164,27 @@ def create_app(store: Store, llm_factory: Callable[[], LLM] | None = None, admin
             except OpenAIError as e:  # its text can name the account or the gateway, so it isn't shown
                 raise HTTPException(502, "the model isn't answering right now; please try again") from e
             metrics.turn(agent.conversation_id, engine, time.monotonic() - start, turn)
+            updates, waiting = agent.updates(), agent.waiting
         customer = store.customer(agent.session.customer_id) if agent.session.customer_id else None
         return {"conversation_id": agent.conversation_id, "mode": agent.tools.mode, "reply": turn.reply,
                 "events": [e.to_dict() for e in turn.events], "reply_check": turn.reply_problems,
-                "injection_flagged": turn.injection_flagged,
+                "injection_flagged": turn.injection_flagged, "updates": updates, "waiting": waiting,
                 "verified_as": customer["name"] if customer else None,
                 "usage": turn.usage.to_dict(), "conversation_usage": agent.usage.to_dict()}
+
+    @app.get("/api/chat/{conversation_id}/updates")
+    def updates(conversation_id: str) -> dict:
+        """What staff have decided since, for a chat that waits for it. Makes no model call."""
+        with agents_lock:
+            try:
+                entry = find_agent(conversation_id)
+            except ModelError as e:
+                raise HTTPException(503, str(e)) from e
+        if entry is None:
+            raise HTTPException(404, "no such chat")
+        agent, lock = entry
+        with lock:
+            return {"updates": agent.updates(), "waiting": agent.waiting}
 
     # ------------------------------------------------------------ staff
 
